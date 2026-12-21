@@ -18,7 +18,8 @@ export function vMore() {
     ['reminders', 'Reminders', 'Add dose reminders to Calendar'],
     ['settings', 'Settings and backup', 'Passcode, check-in items, backup']
   ];
-  return `${top('More')}<div class="wrap"><div class="list" style="margin-top:8px">${items.map(([h, t, d]) => `<a class="chev" href="#${h}"><span class="dot"></span><div><b>${t}</b><p class="xs mut">${d}</p></div></a>`).join('')}</div>
+  return `${top('More')}<div class="wrap"><div class="list" style="margin-top:8px">
+      <label class="chev"><span class="dot" style="background:var(--rose)"></span><div><b>Import a file</b><p class="xs mut">Add labs or medications Claude prepared for you</p></div><input type="file" accept=".json,application/json" id="importfile" hidden></label>${items.map(([h, t, d]) => `<a class="chev" href="#${h}"><span class="dot"></span><div><b>${t}</b><p class="xs mut">${d}</p></div></a>`).join('')}</div>
     <p class="sm mut" style="margin-top:20px">Everything in Bloom is stored on this phone only. Nothing is sent anywhere. Back up from Settings so you never lose it.</p></div>`;
 }
 
