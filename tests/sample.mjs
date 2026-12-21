@@ -46,3 +46,20 @@ export const goals = async ({ co, U }) => {
   ] });
   co.rerender();
 };
+
+// Voice recordings (two short tones), hair removal and sizes. Runs after the sample above.
+export const extras = async ({ co, U }) => {
+  const t = U.today(), D = n => U.add(t, -n), wav = hz => {
+    const n = 4000, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.sin(i / 8000 * hz * 6.283) * 9000, true); return b;
+  };
+  await co.commit({ put: [
+    { type: 'voice', id: 'va', date: D(66), dur: .5, note: 'First try' }, { type: 'voice', id: 'vb', date: D(5), dur: .5, note: '' },
+    { type: 'hair', id: 'ha', date: D(80), method: 'Laser', where: ['Face', 'Neck'], next: D(38), mins: 25, who: 'Clinic', pain: 3, note: '' }, { type: 'hair', id: 'hb', date: D(38), method: 'Laser', where: ['Face', 'Neck'], next: U.add(t, 4), mins: 25, who: 'Clinic', pain: null, note: '' },
+    { type: 'hair', id: 'hc', date: D(10), method: 'Electrolysis', where: ['Chest'], next: '', mins: 90, who: '', pain: null, note: 'A little red after' },
+    { type: 'size', id: 'sa', date: D(60), item: 'Top', size: 'XL', note: '' }, { type: 'size', id: 'sb', date: D(9), item: 'Top', size: 'L', note: 'Loose in the shoulders' }, { type: 'size', id: 'sc', date: D(50), item: 'Shoes', size: '10.5', note: 'Flats' },
+    ...co.L('weekly').map((x, i) => ({ ...x, meas: { ...x.meas, bust: U.r1(37.8 - i * .1), underbust: 35.6 } }))
+  ], putBlobs: [{ id: 'va', mime: 'audio/wav', buf: wav(180) }, { id: 'vb', mime: 'audio/wav', buf: wav(220) }] });
+  co.rerender();
+};

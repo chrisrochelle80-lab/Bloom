@@ -3,6 +3,8 @@ import { DB } from './db.js';
 import { hasCamera, takePhoto } from './camera.js';
 import { backup } from './backup.js';
 import { goalForm, goalNew, goalView } from './goals.js';
+import { hairForm, sizeForm } from './care.js';
+import { voiceForm } from './voice.js';
 import * as U from './util.js';
 import {
   S, L, F, ICON, word, siteName, cap, find, med, injMeds, commit, put, saveSet, sheet, toast, rerender, vol, strength, suggestSite, activeVial, expired,
@@ -187,7 +189,7 @@ export function checkinForm(rec) {
   const more = (open, title, sub, id, html) => `<details ${open ? 'open' : ''}><summary class="it"><span class="grow"><b>${title}</b><small ${id ? `id="${id}"` : ''}>${sub}</small></span><span class="go">Show</span></summary>${html}</details>`;
   const body = `<div>${six.map(x => F.dots(x, rec.scales?.[x.k])).join('')}
     ${rest.length ? (used(rec, rest) || used(last, rest) ? '' : `<details><summary class="it"><span class="grow"><b>${rest.length} more</b><small>${esc(names(rest))}</small></span><span class="go">Show</span></summary>`) + rest.map(x => F.dots(x, rec.scales?.[x.k])).join('') + (used(rec, rest) || used(last, rest) ? '' : '</details>') : ''}
-    ${more(false, 'Anything in your body?', rec.symptoms?.length ? esc(rec.symptoms.join(', ')) : 'Symptoms and changes you noticed', 'symsum', `<div class="chips" style="padding:4px 0 14px">${syms.map(y => F.chip('sym', y, rec.symptoms?.includes(y))).join('')}</div>${F.text('symx', 'Something else (separate with commas)', '', 'placeholder="vivid dreams"')}<div style="height:16px"></div>`)}
+    ${more(false, 'Anything in your body?', rec.symptoms?.length ? esc(rec.symptoms.join(', ')) : 'Symptoms and changes you noticed', 'symsum', `<div class="chips" style="padding:4px 0 14px">${syms.map(y => F.chip('sym', y, rec.symptoms?.includes(y))).join('')}</div>${F.text('symx', 'Something else (separate with commas)', '', 'placeholder="vivid dreams"')}<p class="hint">Swelling or pain in one leg, chest pain and trouble breathing need care right away. <a href="#signs">When to get help</a></p><div style="height:16px"></div>`)}
     ${more(rec.weight != null || rec.sys != null, 'Weight and blood pressure', 'Only if you measured today', '', `<div class="grid3" style="padding-bottom:6px">${F.num('weight', `Weight (${wu()})`, rec.weight, 'min="0"')}${F.num('sys', 'BP top', rec.sys, 'inputmode="numeric" min="0"')}${F.num('dia', 'BP bottom', rec.dia, 'inputmode="numeric" min="0"')}</div>${hasSpiro() ? '<p class="hint">Spironolactone can lower blood pressure, so a reading now and then is useful.</p>' : ''}<div style="height:16px"></div>`)}
     <div style="border-top:1px solid var(--line);padding-top:18px" class="stack">${F.text('win', 'A good moment', rec.win, 'placeholder="A win, a laugh, a bit of euphoria"')}
       ${F.area('note', 'Anything on your mind', rec.note)}</div></div>`;
@@ -248,9 +250,9 @@ export function weeklyForm(rec) {
 }
 
 // ---------- labs ----------
-export function labForm(rec) {
+export function labForm(rec, date) {
   const isNew = !rec;
-  rec = rec || { type: 'lab', date: U.today(), vals: {} };
+  rec = rec || { type: 'lab', date: date || U.today(), vals: {} };
   const body = `${F.date('date', 'Date of blood draw', rec.date, `required max="${today()}"`)}
     ${F.sel('timing', 'Timing', [['', 'Not sure'], ['trough', 'Trough (right before an injection)'], ['peak', 'Peak (1–2 days after)'], ['mid', 'Mid-cycle']], rec.timing)}
     <p class="hint" id="lwhen"></p>
@@ -276,9 +278,9 @@ export function labForm(rec) {
 }
 
 // ---------- appointments, questions, firsts ----------
-export function apptForm(rec) {
+export function apptForm(rec, pre) {
   const isNew = !rec;
-  rec = rec || { type: 'appt', date: U.add(U.today(), 7), time: '', provider: '', kind: 'Hormone check-in', notes: '' };
+  rec = rec || { type: 'appt', date: U.add(U.today(), 7), time: '', provider: '', kind: 'Hormone check-in', notes: '', ...pre };
   const body = `<div class="grid2">${F.date('date', 'Date', rec.date, 'required')}${F.time('time', 'Time', rec.time)}</div>
     ${F.sel('kind', 'Type', ['Hormone check-in', 'Blood draw', 'Primary care', 'Therapy', 'Surgery consult', 'Voice training', 'Hair removal', 'Other'], rec.kind)}
     ${F.text('provider', 'Who / where', rec.provider)}
@@ -553,12 +555,12 @@ export function photoView(p) {
 
 // ---------- quick add ----------
 export function quickAdd() {
-  const items = [['inj', 'Shot', 'injection'], ['checkin', 'Check-in', 'checkin'], ['weekly', 'Body check', 'weekly'], ['shoot', 'Photos', 'photo'], ['lab', 'Lab results', 'lab'], ['appt', 'Appointment', 'appt'], ['question', 'Question for your provider', 'question'], ['first', 'A first worth keeping', 'first'], ['letter', 'A letter to yourself', 'letter'], ['goal', 'A goal', 'goal']];
+  const items = [['inj', 'Shot', 'injection'], ['checkin', 'Check-in', 'checkin'], ['weekly', 'Body check', 'weekly'], ['shoot', 'Photos', 'photo'], ['lab', 'Lab results', 'lab'], ['appt', 'Appointment', 'appt'], ['question', 'Question for your provider', 'question'], ['first', 'A first worth keeping', 'first'], ['letter', 'A letter to yourself', 'letter'], ['goal', 'A goal', 'goal'], ['voice', 'Voice recording', 'voice'], ['hair', 'Hair removal', 'hair'], ['size', 'A size that fits', 'size']];
   sheet('Add', `<div>${items.map(([a, t, ic]) => `<button type="button" class="it chev" data-q="${a}"><span class="ic ${a === 'inj' ? 'cyc' : ''}">${ICON[ic]}</span><span class="grow"><b>${t}</b></span></button>`).join('')}</div>`, null, {
     init: f => f.addEventListener('click', e => {
       const b = e.target.closest('[data-q]'); if (!b) return;
       closeSheet();
-      ({ inj: () => injForm(), checkin: () => checkinForm(), weekly: () => weeklyForm(), shoot: () => shootForm(), lab: () => labForm(), appt: () => apptForm(), question: () => questionForm(), first: () => firstForm(), letter: () => letterForm(), goal: () => goalNew() })[b.dataset.q]();
+      ({ inj: () => injForm(), checkin: () => checkinForm(), weekly: () => weeklyForm(), shoot: () => shootForm(), lab: () => labForm(), appt: () => apptForm(), question: () => questionForm(), first: () => firstForm(), letter: () => letterForm(), goal: () => goalNew(), voice: () => voiceForm(), hair: () => hairForm(), size: () => sizeForm() })[b.dataset.q]();
     })
   });
 }
@@ -566,7 +568,8 @@ export function quickAdd() {
 // Open a form again with what was typed in it before.
 const OPEN = {
   injection: d => injForm(find(d.id), d.med), letter: d => letterForm(find(d.id)), goal: d => goalForm(find(d.id), d.med), weekly: d => weeklyForm(find(d.id)), lab: d => labForm(find(d.id)),
-  appt: d => apptForm(find(d.id)), question: d => questionForm(find(d.id)), first: d => firstForm(find(d.id)), vial: d => vialForm(find(d.id), d.med)
+  appt: d => apptForm(find(d.id)), question: d => questionForm(find(d.id)), first: d => firstForm(find(d.id)), vial: d => vialForm(find(d.id), d.med),
+  hair: d => hairForm(find(d.id)), size: d => sizeForm(find(d.id))
 };
 // A check-in belongs to its day, which may have been saved some other way or have passed since.
 OPEN.checkin = d => { const day = draftDate(d); checkinForm(find(d.id) || (day && (L('checkin').find(r => r.date === day) || blank(day)))); };
@@ -575,4 +578,4 @@ export function reopen(d) {
   resumeWith(d, () => OPEN[d.type](d));
 }
 
-export const FORMS = { injection: r => injForm(r), checkin: r => checkinForm(r), weekly: r => weeklyForm(r), lab: r => labForm(r), appt: r => apptForm(r), question: r => questionForm(r), first: r => firstForm(r), photo: r => photoView(r), vial: r => vialForm(r), regimen: r => regimenForm(r), letter: r => letterView(r), goal: r => goalView(r) };
+export const FORMS = { injection: r => injForm(r), checkin: r => checkinForm(r), weekly: r => weeklyForm(r), lab: r => labForm(r), appt: r => apptForm(r), question: r => questionForm(r), first: r => firstForm(r), photo: r => photoView(r), vial: r => vialForm(r), regimen: r => regimenForm(r), letter: r => letterView(r), goal: r => goalView(r), voice: r => voiceForm(r), hair: r => hairForm(r), size: r => sizeForm(r) };

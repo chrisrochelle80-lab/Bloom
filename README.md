@@ -1,8 +1,8 @@
 # Bloom
 
-A private, offline-first health journal for iPhone. It tracks medications and doses, daily check-ins, measurements, progress photos, lab results and appointments, and makes a PDF summary for appointments. Each month it puts photos, measurements and mood side by side, then and now, it follows goals (a number to reach, something to do each week, or something to do once), and it can hold letters to yourself that come back at 3, 6 and 12 months.
+A private, offline-first health journal for iPhone. It tracks medications and doses, daily check-ins, measurements, progress photos, lab results and appointments, and makes a PDF summary for appointments. Each month it puts photos, measurements and mood side by side, then and now, it follows goals (a number to reach, something to do each week, or something to do once), and it can hold letters to yourself that come back at 3, 6 and 12 months. There's also a page of warning signs, a reminder when labs are due, monthly voice recordings, a hair removal log, and a list of sizes.
 
-All data stays on the device (in the browser's own storage). A content security policy in `index.html` only lets the page load its own files, so it has no way to send entries anywhere. Use Settings → Create backup regularly. Backups include photos and can be protected with a password (AES-GCM, key from PBKDF2).
+All data stays on the device (in the browser's own storage). A content security policy in `index.html` only lets the page load its own files, so it has no way to send entries anywhere. Use Settings → Create backup regularly. Backups include photos and voice recordings, and can be protected with a password (AES-GCM, key from PBKDF2).
 
 The passcode keeps other people out of the app. It doesn't encrypt what's stored, which relies on the iPhone's own passcode.
 
@@ -12,7 +12,7 @@ The passcode keeps other people out of the app. It doesn't encrypt what's stored
 3. Always open Bloom from the Home Screen icon. Data saved in a Safari tab is kept separately.
 
 ## Files
-`app/app.js` starts everything and routes taps. `core.js` holds shared state, saving and the entry forms' base. `views.js` has the main screens, `forms.js` the forms, `pages.js` the screens under More, `summary.js` and `pdf.js` the appointment summary, `backup.js` backup and restore, `goals.js` goals, `recap.js` the monthly recap, `camera.js` the photo guide, `lock.js` the passcode. Every change goes through `commit()` in `core.js`, which writes to storage first and only then updates the screen.
+`app/app.js` starts everything and routes taps. `core.js` holds shared state, saving and the entry forms' base. `views.js` has the main screens, `forms.js` the forms, `pages.js` the screens under More, `summary.js` and `pdf.js` the appointment summary, `backup.js` backup and restore, `goals.js` goals, `voice.js` voice recordings, `care.js` warning signs, labs due, hair removal and sizes, `recap.js` the monthly recap, `camera.js` the photo guide, `lock.js` the passcode. Every change goes through `commit()` in `core.js`, which writes to storage first and only then updates the screen.
 
 ## Hosting
 Static files only, with no build step. Any HTTPS static host works.

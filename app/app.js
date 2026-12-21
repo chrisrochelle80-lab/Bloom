@@ -8,13 +8,15 @@ import { injForm, checkinForm, weeklyForm, labForm, apptForm, questionForm, firs
 import { vSummary, sharePdf } from './summary.js';
 import { vRecap } from './recap.js';
 import { vGoals, goalNew, goalForm, goalIdea, goalView, tickHabit, finish } from './goals.js';
+import { vSigns, vHair, vSizes, labEveryForm, labBook, hairForm, sizeForm } from './care.js';
+import { vVoice, voiceForm, playVoice } from './voice.js';
 import { backup, restore } from './backup.js';
 import { initLock, lock, whenUnlocked } from './lock.js';
 import { migrate } from './migrate.js';
 const { $, $$ } = U;
 
-const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth, recap: vRecap, goals: vGoals };
-const PARENT = { compare: 'photos', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more', recap: 'more', goals: 'more' };
+const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth, recap: vRecap, goals: vGoals, signs: vSigns, voice: vVoice, hair: vHair, sizes: vSizes };
+const PARENT = { compare: 'photos', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more', recap: 'more', goals: 'more', signs: 'more', voice: 'more', hair: 'more', sizes: 'more' };
 const view = $('#view');
 
 let shownDay = '', shownPage = '', tapped = '';
@@ -102,7 +104,16 @@ const ACT = {
   vial: d => vialForm(find(d.id)),
   supply: d => supplyForm(S.set.supplies.find(x => x.id === d.id)),
   sup: async d => { await saveSet(s => { const x = s.supplies.find(y => y.id === d.id); x.count = Math.max(0, (x.count || 0) + +d.d); }); render(); },
-  labadd: () => labForm(),
+  labadd: d => labForm(null, d.d),
+  labevery: () => labEveryForm(),
+  labbook: () => labBook(),
+  voiceadd: () => voiceForm(),
+  vplay: d => playVoice(d.id),
+  vboth: d => playVoice(d.id, d.b),
+  voicego: d => { S.ui.vc = { a: d.id, b: d.b }; location.hash = '#voice'; },
+  voicegoal: () => goalForm(null, 'habit', { title: 'Voice practice, ten minutes', per: 4 }),
+  hairadd: d => hairForm(null, d.w ? d.w.split('|') : null),
+  sizeadd: () => sizeForm(),
   labdefs: labDefsForm,
   apptadd: () => apptForm(),
   qdone: async d => { const q = find(d.id); await put({ ...q, done: true }); render(); toast('Marked as asked', 'Undo', async () => { await put({ ...q, done: false }); render(); }); },

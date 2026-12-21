@@ -45,11 +45,12 @@ export function vRecap() {
     .map(([r, w]) => item(esc(w), U.fmt(r.date, { wd: 1 }), { a: 'edit', data: `data-id="${r.id}"`, cls: 'chev' }));
   const moments = good.length ? `<section class="sec"><h2>Good moments</h2>${good.slice(0, 6).join('')}${good.length > 6 ? `<details><summary class="lnk">Show ${good.length - 6} more</summary>${good.slice(6).join('')}</details>` : ''}</section>` : '';
 
-  const shots = L('injection').filter(inM), { ok, n } = onSchedule(shots), days = new Set(L('checkin').filter(inM).map(r => r.date)).size;
+  const shots = L('injection').filter(inM), { ok, n } = onSchedule(shots), days = new Set(L('checkin').filter(inM).map(r => r.date)).size, hair = L('hair').filter(inM).length;
   const line = (h, sub, v) => `<div class="it"><span class="grow"><b>${h}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="val"><b>${v}</b></span></div>`;
   const routine = [
     shots.length && line('Shots', n ? (ok === n ? 'Every one on schedule' : `${ok} of ${n} on schedule`) : '', shots.length),
     ...pillMeds().filter(p => p.slots.length).map(p => [p, adherence(p, m.from, end)]).filter(q => q[1]).map(([p, a]) => line(esc(p.name), `${a.got} of ${U.plural(a.due, 'dose')}`, `${a.pct}%`)),
+    hair && line('Hair removal', '', U.plural(hair, 'session')),
     days && line('Check-ins', `Out of ${U.diff(m.from, m.date)} days`, days)
   ].filter(Boolean);
 
@@ -62,13 +63,17 @@ export function vRecap() {
     const p = progress(g, gm, U.ms(late)); return p.cur != null && line(esc(goalName(g, p.x)), met ? `Reached ${U.fmt(g.reached)}` : `Started at ${esc(amount(p.x, p.base))}`, esc(amount(p.x, p.cur)));
   }).filter(Boolean);
   const letters = L('letter').filter(l => arrivals(l).some(a => a.n === m.k)).map(l => item('Your letter to yourself', `Written ${U.fmt(l.date, { year: 1 })}`, { a: 'letter', data: `data-id="${l.id}"`, cls: 'chev' }));
+  // This month's voice recording next to the very first one.
+  const vs = L('voice').filter(r => r.date <= late), vNow = vs.filter(r => r.date >= m.from).sort((a, b) => gap(a) - gap(b))[0], vThen = vs.at(-1);
+  const voice = vNow && vThen.id !== vNow.id ? [item('Hear them side by side', `${U.fmt(vThen.date)} and ${U.fmt(vNow.date)}`, { a: 'voicego', data: `data-id="${vThen.id}" data-b="${vNow.id}"`, cls: 'chev' })] : [];
   const missing = fresh ? [
     !photos.some(p => gap(p) <= 7) && item('This month\'s photos', 'They\'ll show up here next to your first ones', { a: 'shoot', go: 'Take' }),
-    !wk.some(r => gap(r) <= 7) && item('This month\'s body check', 'Measurements and changes you notice', { a: 'weekly', go: 'Start' })
+    !wk.some(r => gap(r) <= 7) && item('This month\'s body check', 'Measurements and changes you notice', { a: 'weekly', go: 'Start' }),
+    vs.length && !vs.some(r => gap(r) <= 7) && item('This month\'s voice recording', 'To play next to your first one', { a: 'voiceadd', go: 'Record' })
   ].filter(Boolean) : [];
   const group = (h, rows) => rows.length ? `<section class="sec"><h2>${h}</h2>${rows.join('')}</section>` : '';
   const parts = [photoSec, sec('Mind and mood', [mood, ...others].filter(Boolean), `Your first few check-ins, then your latest few up to ${U.fmt(end)}.${mind.some(q => !moved(q) && q !== mood) ? ' Anything not listed stayed about the same.' : ''}`),
-    sec('Body', nums.filter(q => q.x.g === 'Body')), sec('Shape', nums.filter(q => q.x.g === 'Shape')), sec('Labs', nums.filter(q => q.x.g === 'Labs')), sec('Dose', nums.filter(q => q.x.g === 'Dose')), changes, moments, group('Your goals', goals), group('Your routine', routine), group('From you', letters)].join('');
+    sec('Body', nums.filter(q => q.x.g === 'Body')), sec('Shape', nums.filter(q => q.x.g === 'Shape')), sec('Labs', nums.filter(q => q.x.g === 'Labs')), sec('Dose', nums.filter(q => q.x.g === 'Dose')), changes, group('Your voice', voice), moments, group('Your goals', goals), group('Your routine', routine), group('From you', letters)].join('');
 
   return `${top(recapTitle(m.k), 'milestones')}
     <div class="wrap"><p class="mut" style="margin-top:4px">${U.fmt(m.from)} to ${U.fmt(end, { year: 1 })}, and how it compares with when you started.</p>

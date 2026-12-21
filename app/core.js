@@ -47,6 +47,9 @@ export const ICON = {
   question: svg('<path d="M4 5.5h16v11h-8.5L7 20.5v-4H4z"/><path d="M10.2 9.4a1.9 1.9 0 1 1 2.5 1.9c-.5.2-.7.5-.7 1M12 14v.1"/>'),
   goal: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.6"/><circle cx="12" cy="12" r=".6"/>'),
   letter: svg('<rect x="3" y="5.5" width="18" height="13.5" rx="2.5"/><path d="M4 7.5l8 6 8-6"/>'),
+  voice: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/>'),
+  hair: svg('<path d="M13 2.5L5.5 13.5h5L10 21.5 18.5 10h-5.5z"/>'),
+  size: svg('<path d="M3.5 11.5v-8h8l9 9-8 8z"/><circle cx="8" cy="8" r="1.4"/>'),
   photo: svg('<rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M9 6l1.5-2h3L15 6"/>')
 };
 // One row in a list. go: words on the right; tick: true or false for a check circle.

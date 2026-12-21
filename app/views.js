@@ -6,6 +6,8 @@ import {
   LEVELS, ICON, word, monthMarks, recapTitle, arrivals, arrived, unread, shotLately, backupDue, item, top, wu, lu, standalone, blobUrl, after, rerender, weekly, dueOn, nextDueDay
 } from './core.js';
 import { goalRows, goalsMet, canAim, amount, progress, live } from './goals.js';
+import { labRows, hairRows, hairWords } from './care.js';
+import { voiceRows, voiceWords } from './voice.js';
 const { $, $$, esc } = U;
 
 const greet = () => {
@@ -90,13 +92,18 @@ export function vToday() {
     up.push(item(esc(a.kind), `${U.diff(t, a.date) < 2 ? U.rel(a.date).replace(/^./, c => c.toUpperCase()) : U.fmt(a.date, { wd: 1 })}${a.time ? ' at ' + U.fmtTime(a.time) : ''}${q ? `, ${U.plural(q, 'question')} to ask` : ''}`, { href: '#appts', cls: 'chev' }));
   }
   for (const m of pills) if (weekly(m) && !dueOn(m, t) && !taken(m).length) up.push(item(`${esc(m.name)} ${U.diff(t, nextDueDay(m)) === 1 ? 'tomorrow' : `on ${dayName(nextDueDay(m))}`}`, esc(m.strength || ''), { a: 'pill', data: `data-med="${m.id}" data-slot="0"`, go: 'Took it today' }));
+  up.push(...labRows(), ...hairRows());
   const lw = L('weekly')[0], lp = L('photo')[0];
   if (lw ? U.diff(lw.date, t) >= 7 : n > 3) up.push(item('Weekly body check', lw ? `Last one ${U.rel(lw.date)}` : 'Your first one sets the baseline', { a: 'weekly', go: 'Start' }));
   if (lp ? U.diff(lp.date, t) >= 14 : n > 3) up.push(item('Progress photos', lp ? `Last ones ${U.rel(lp.date)}` : 'Your first set to look back on', { a: 'shoot', go: 'Take' }));
+  up.push(...voiceRows());
   if (s.healthSync && U.diff(s.healthSync, t) >= 1) up.push(item('Apple Health', `Last synced ${U.rel(s.healthSync)}`, { a: 'hrun', go: 'Sync' }));
 
   // Up to the first shot and a few days past it: what's worth having from the very beginning.
-  const m0 = injMeds()[0], prep = n > 3 ? [] : [
+  const m0 = injMeds()[0], prep = [
+    n <= 30 && !s.sawSigns && item('When to get help', 'Warning signs worth knowing', { href: '#signs', cls: 'chev' }),
+    n <= 14 && !L('voice').length && item('A voice recording', 'Your "before", since you can\'t make one later', { href: '#voice', cls: 'chev' }),
+    ...(n > 3 ? [] : [
     !lp && item('A first set of photos', 'To compare with later', { a: 'shoot', go: 'Take' }),
     !lw && item('Your measurements', 'A few minutes with a tape measure', { a: 'weekly', go: 'Start' }),
     !L('letter').length && item('A letter to yourself', 'To read when you look back', { a: 'letternew', go: 'Write' }),
@@ -104,7 +111,7 @@ export function vToday() {
     !L('lab').length && item('Your latest lab results', 'To see how your levels change', { a: 'labadd', go: 'Add' }),
     m0 && !L('vial').length && item('Your vial', 'Bloom then counts the doses left in it', { a: 'addvial', data: `data-med="${m0.id}"`, go: 'Add' }),
     !s.remind.made && item('Reminders', 'Shot days and pills in your Calendar', { href: '#reminders', cls: 'chev' }),
-    !s.lastBackup && S.recs.length > 2 && !backupDue() && item('A first backup', 'Your journal lives only on this phone', { href: '#settings', cls: 'chev' })
+    !s.lastBackup && S.recs.length > 2 && !backupDue() && item('A first backup', 'Your journal lives only on this phone', { href: '#settings', cls: 'chev' })])
   ].filter(Boolean);
   // Letters that have come back, and the monthly recap for its first week.
   const news = L('letter').filter(unread).map(l => item('A letter from you has arrived', `Written ${U.fmt(l.date, { year: 1 })}`, { a: 'letter', data: `data-id="${l.id}"`, go: 'Open' })), mm = monthMarks(t).at(-1);
@@ -133,7 +140,7 @@ export function vToday() {
 }
 
 // ---------- journal ----------
-const JT = [['all', 'All'], ['injection', 'Shots'], ['checkin', 'Check-ins'], ['weekly', 'Body'], ['photo', 'Photos'], ['lab', 'Labs'], ['appt', 'Visits'], ['first', 'Firsts'], ['letter', 'Letters'], ['regimen', 'Dose']];
+const JT = [['all', 'All'], ['injection', 'Shots'], ['checkin', 'Check-ins'], ['weekly', 'Body'], ['photo', 'Photos'], ['lab', 'Labs'], ['appt', 'Visits'], ['first', 'Firsts'], ['letter', 'Letters'], ['voice', 'Voice'], ['hair', 'Hair removal'], ['size', 'Sizes'], ['regimen', 'Dose']];
 function entry(r) {
   const s = S.set;
   let h = '', p = [];
@@ -145,6 +152,9 @@ function entry(r) {
     case 'appt': h = r.kind; p = [[r.time && U.fmtTime(r.time), r.provider].filter(Boolean).join(', '), r.notes?.slice(0, 160)]; break;
     case 'first': h = r.title; p = [r.note]; break;
     case 'letter': h = 'Letter to yourself'; p = [unread(r) ? 'Ready to open' : arrived(r) ? r.text.slice(0, 160) + (r.text.length > 160 ? '…' : '') : `Sealed until ${U.fmt(arrivals(r)[0].date, { year: 1 })}`]; break;
+    case 'voice': h = 'Voice recording'; p = [voiceWords(r), r.note]; break;
+    case 'hair': h = hairWords(r); p = [[r.method, r.mins && `${r.mins} min`, r.pain != null && `pain ${r.pain} of 5`, r.who].filter(Boolean).join(', '), r.note]; break;
+    case 'size': h = `${r.item}, size ${r.size}`; p = [r.note]; break;
     case 'regimen': { const m = med(r.medId); h = 'Dose set'; p = [`${m?.name || ''} ${r.dose} mg every ${r.interval} days`]; break; }
   }
   return item(esc(h), p.filter(Boolean).map(esc).join('<br>'), { a: 'edit', data: `data-id="${r.id}"`, cls: 'ent', pre: `<span class="ic ${r.type === 'injection' ? 'cyc' : ''}">${ICON[r.type]}</span>` });
@@ -152,8 +162,8 @@ function entry(r) {
 // Everything written in an entry, for searching.
 function words(r) {
   const s = S.set, m = med(r.medId), at = (l, o) => (l || []).filter(x => o?.[x.k] != null).map(x => x.l);
-  return [U.fmt(r.date, { long: 1, year: 1, wd: 'long' }), U.fmt(r.date), JT.find(x => x[0] === r.type)?.[1], { injection: 'shot injection', checkin: 'check-in', weekly: 'body check', photo: 'photo', lab: 'lab results', appt: 'appointment visit', first: 'first', letter: 'letter to yourself', regimen: 'dose set' }[r.type], m?.name, r.site && siteName(r.site), r.doseMg != null && `${r.doseMg} mg`, r.dose != null && `${r.dose} mg`,
-    r.type === 'letter' && r.seen && r.text, r.notes, r.note, r.win, r.title, r.kind, r.provider, r.pose && poseName(r.pose), r.timing, ...(r.symptoms || []), ...(r.reactions || []), ...at(s.labs, r.vals), ...s.areas.filter(a => r.areas?.[a.k]?.lvl > 0 || r.areas?.[a.k]?.note).flatMap(a => [a.l, r.areas[a.k].note])].filter(Boolean).join(' ').toLowerCase();
+  return [U.fmt(r.date, { long: 1, year: 1, wd: 'long' }), U.fmt(r.date), JT.find(x => x[0] === r.type)?.[1], { injection: 'shot injection', checkin: 'check-in', weekly: 'body check', photo: 'photo', lab: 'lab results', appt: 'appointment visit', first: 'first', letter: 'letter to yourself', regimen: 'dose set', voice: 'voice recording', hair: 'hair removal', size: 'size' }[r.type], m?.name, r.site && siteName(r.site), r.doseMg != null && `${r.doseMg} mg`, r.dose != null && `${r.dose} mg`,
+    r.type === 'letter' && r.seen && r.text, r.notes, r.note, r.win, r.title, r.kind, r.provider, r.pose && poseName(r.pose), r.timing, r.method, r.who, r.item, r.size, ...(r.type === 'hair' ? r.where || [] : []), ...(r.symptoms || []), ...(r.reactions || []), ...at(s.labs, r.vals), ...s.areas.filter(a => r.areas?.[a.k]?.lvl > 0 || r.areas?.[a.k]?.note).flatMap(a => [a.l, r.areas[a.k].note])].filter(Boolean).join(' ').toLowerCase();
 }
 export function vJournal() {
   const f = S.ui.jf || 'all', [list, note] = journalList();

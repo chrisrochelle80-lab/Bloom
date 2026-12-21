@@ -9,13 +9,18 @@ import {
   S, L, F, ICON, item, cap, find, med, injMeds, pillMeds, vol, doseOn, nextChange, regimens, nextDue, dosesLeft, pillDaysLeft, vials, expired, onSchedule, adherence, reschedule, milestones, top, after, sheet, toast,
   commit, saveSet, saveFailed, rerender, DEF, INJ_NAMES, FREQ, SLOTS, WD, weekly, freqText, nextDueDay, LEVELS, wu, lu, shareOrDownload, sinceShot, clearDraft, monthMarks, recapTitle, arrivals, arrived, unread
 } from './core.js';
+import { labsDue, labNext, hairNext } from './care.js';
 const { $, $$, esc } = U;
 
 export function vMore() {
   const st = moreStatus(), dot = c => `<span class="dot ${c || 'off'}" role="img" aria-label="${DOTL[c] || ''}" ${c ? '' : 'aria-hidden="true"'}></span>`;
-  const items = [['meds', 'Medications'], ['labs', 'Lab results'], ['appts', 'Appointments and questions'], ['summary', 'Summary for your doctor'], ['goals', 'Goals'], ['milestones', 'Milestones, recaps and letters'], ['health', 'Apple Health'], ['reminders', 'Reminders'], ['settings', 'Settings and backup']];
+  const groups = [
+    ['Your care', [['meds', 'Medications'], ['labs', 'Lab results'], ['appts', 'Appointments and questions'], ['summary', 'Summary for your doctor'], ['signs', 'When to get help']]],
+    ['Your changes', [['goals', 'Goals'], ['milestones', 'Milestones, recaps and letters'], ['voice', 'Voice recordings'], ['hair', 'Hair removal'], ['sizes', 'Sizes']]],
+    ['Bloom', [['health', 'Apple Health'], ['reminders', 'Reminders'], ['settings', 'Settings and backup']]]
+  ];
   return `${top('More')}<div class="wrap"><label class="it chev first">${dot()}<span class="grow"><b>Import a file</b><small>Labs or medications Claude prepared for you</small></span><input type="file" accept=".json,application/json" id="importfile" class="vh"></label>
-    ${items.map(([h, t]) => item(t, st[h] ? esc(st[h][1]) : '', { href: '#' + h, pre: dot(st[h]?.[0]), cls: 'chev' })).join('')}
+    ${groups.map(([g, items]) => `<section class="sec"><h2>${g}</h2>${items.map(([h, t]) => item(t, st[h] ? esc(st[h][1]) : '', { href: '#' + h, pre: dot(st[h]?.[0]), cls: 'chev' })).join('')}</section>`).join('')}
     <p class="xs mut legend" style="margin-top:16px">${dot('g')} Up to date ${dot('y')} Due soon ${dot('r')} Needs attention</p>
     <p class="xs mut" style="margin-top:10px">Everything is stored on this phone only. Bloom isn't able to send it anywhere.</p></div>`;
 }
@@ -32,9 +37,9 @@ function moreStatus() {
   for (const x of s.supplies) if (x.count != null) { const n = Math.floor(x.count / (x.perInj || 1)); m.push([n < 3 ? 'r' : n < 6 ? 'y' : 'g', `${x.name}: ${x.count} left`]); }
   const rank = { r: 0, y: 1, g: 2 };
   if (m.length) { m.sort((a, b) => rank[a[0]] - rank[b[0]]); out.meds = m[0][0] === 'g' ? ['g', 'Stock looks good'] : m[0]; }
-  // labs: newest result. Green within 3 months, yellow to 6, red after
-  const lab = L('lab')[0];
-  if (lab) out.labs = [age(lab.date, 90, 180), `Last results ${ago(lab.date)}`];
+  // labs: green until the next ones are due, yellow for 3 months after, then red. Without a reminder, 3 and 6 months
+  const lab = L('lab')[0], due = labsDue();
+  if (lab) out.labs = [!due ? age(lab.date, 90, 180) : due.booked ? 'g' : age(due.date, 0, 90), `Last results ${ago(lab.date)}${due?.booked ? `, next booked ${U.fmt(due.booked.date)}` : due ? `, next due ${U.fmt(due.date)}` : ''}`];
   // appointments: something booked is green; otherwise ages from the last visit
   const ap = L('appt'), next = ap.filter(a => a.date >= t).pop(), last = ap.find(a => a.date < t);
   if (next) out.appts = ['g', `Next ${U.fmt(next.date)}`];
@@ -44,6 +49,10 @@ function moreStatus() {
   if (h) out.health = [age(h.date, 2, 7), `Latest reading ${ago(h.date)}`];
   const gs = L('goal').filter(g => !g.reached && !g.paused).length;
   if (gs) out.goals = ['', `${gs} in progress`];
+  out.signs = ['', 'Warning signs, and what to do']; out.sizes = ['', 'Bra size, clothes and shoes'];
+  const v = L('voice')[0], hr = hairNext().find(x => U.diff(x.date, t) <= 28), hl = L('hair')[0];
+  if (v) out.voice = ['', `Last one ${ago(v.date)}`];
+  if (hl) out.hair = ['', hr ? `Next around ${U.fmt(hr.date)}` : `Last session ${ago(hl.date)}`];
   // backup: green within 2 weeks, yellow within a month
   if (s.lastBackup) out.settings = [age(s.lastBackup, 14, 30), `Backed up ${ago(s.lastBackup)}`];
   else if (S.recs.length) out.settings = ['r', 'No backup yet'];
@@ -89,6 +98,7 @@ export function vLabs() {
     ${latest.length ? `<section class="sec"><h2>Latest</h2>
       ${latest.map(({ d, v, date }) => { const [w, c] = status(d, v); return `<button class="it chev" data-a="trend" data-f="l:${esc(d.k)}"><span class="grow"><b>${esc(d.l)}</b><small>${U.fmt(date)}${target(d)}</small></span><span class="val"><b>${esc(v)}</b> <small>${esc(d.u)}</small>${w ? `<small class="${c}">${w}</small>` : ''}</span></button>`; }).join('')}</section>` : `<p style="margin-top:12px">When you get bloodwork back, add it here to see your levels over time. Ask your provider which numbers they're aiming for and add those as targets.</p>`}
     <button class="lnk" style="margin-top:10px" data-a="labdefs">Edit tests and targets</button>
+    ${labNext()}
     ${labs.length ? `<section class="sec"><h2>By date</h2>${labs.map(r => item(U.fmt(r.date, { wd: 1, year: 1 }), [[r.date < S.set.startDate ? 'Before starting' : sinceShot(r.date) && cap(sinceShot(r.date).text), r.timing && esc(r.timing)].filter(Boolean).join(', '), defs.filter(d => r.vals?.[d.k] != null).map(d => `${esc(d.l)} ${esc(r.vals[d.k])}`).join(', ')].filter(Boolean).join('<br>'), { a: 'edit', data: `data-id="${r.id}"`, cls: 'chev' })).join('')}</section>` : ''}
     </div>`;
 }
@@ -206,12 +216,12 @@ export function vSettings() {
     const e = await navigator.storage?.estimate?.().catch(() => null);
     const p = await navigator.storage?.persisted?.().catch(() => null);
     const el = $('#storeinfo');
-    if (el) el.textContent = `${S.recs.length} entries, ${L('photo').length} photos${e ? `, about ${(e.usage / 1048576).toFixed(1)} MB` : ''}${p ? '. iPhone is keeping this storage safe from cleanup.' : '.'}`;
+    if (el) el.textContent = `${S.recs.length} entries, ${L('photo').length} photos${L('voice').length ? `, ${U.plural(L('voice').length, 'recording')}` : ''}${e ? `, about ${(e.usage / 1048576).toFixed(1)} MB` : ''}${p ? '. iPhone is keeping this storage safe from cleanup.' : '.'}`;
   });
   return `${top('Settings', 'more')}
     <div class="wrap">
     <section class="sec"><h2>Backup</h2>
-      <p>${s.lastBackup ? `Last backup ${U.fmt(s.lastBackup, { year: 1 })}.` : 'No backup yet.'} Your journal lives only on this phone, so save a copy to iCloud Drive now and then. Photos are included.</p>
+      <p>${s.lastBackup ? `Last backup ${U.fmt(s.lastBackup, { year: 1 })}.` : 'No backup yet.'} Your journal lives only on this phone, so save a copy to iCloud Drive now and then. Photos and recordings are included.</p>
       <button class="btn wide" style="margin-top:14px" data-a="backup">Create backup</button>
       <label class="row" style="margin-top:10px"><input type="checkbox" class="cb" data-a="askbk" ${s.askBackup === false ? '' : 'checked'}> Remind me after each shot</label>
       <label class="it chev" style="margin-top:12px"><span class="grow"><b>Restore from a backup</b></span><input type="file" accept=".json,application/json" id="restore" class="vh"></label>
