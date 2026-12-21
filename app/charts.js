@@ -1,58 +1,77 @@
-// Tiny SVG line chart. series: [{color, pts:[[timeMs, value]], faint, label}]
-export const C = { em: '#00a86b', rose: '#e0507a', ink: 'var(--ink)', gold: '#c98a00', blue: '#2f6fdf' };
+// SVG line charts. One line colour; anything else is told apart by shape, dashes and labels, so the
+// charts still work for colour-blind eyes. Drag across a chart (or use the arrow keys) to read a day.
+import { esc } from './util.js';
 
-export function lineChart(el, series, o = {}) {
-  const all = series.flatMap(s => s.pts);
-  if (!all.length) { el.innerHTML = `<p class="empty">${o.empty || 'Nothing logged yet.'}</p>`; return; }
-  const W = Math.max(260, el.clientWidth || 320), H = o.h || 180;
-  const P = { l: 40, r: 14, t: 12, b: 26 };
-  let x0 = o.x0 ?? Math.min(...all.map(p => p[0]));
-  let x1 = o.x1 ?? Math.max(...all.map(p => p[0]));
-  if (x1 <= x0) { x0 -= 3 * 864e5; x1 += 3 * 864e5; }
-  const ys = all.map(p => p[1]);
-  if (o.band) o.band.forEach(v => v != null && ys.push(v));
+const DAY = 864e5;
+const short = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const num = v => Math.abs(v) >= 100 ? String(Math.round(v)) : String(+v.toFixed(1));
+
+// o: { series: [{ pts: [[ms, v]], raw: [[ms, v]], dash, name }], x0, x1, min, max, ticks: [[v, label]], band, shots: [ms], start, step, fmt, unit, label }
+export function lineChart(el, o) {
+  const all = o.series.flatMap(s => [...s.pts, ...(s.raw || [])]);
+  if (!all.length) { el.innerHTML = `<p class="empty">${esc(o.empty || 'Nothing here yet.')}</p>`; return; }
+  const W = Math.max(240, el.clientWidth || 320), H = 216, B = o.shots ? 52 : 28, T = o.ticks ? 24 : 14, f = o.fmt || num;
+  let x0 = o.x0 ?? Math.min(...all.map(p => p[0])), x1 = o.x1 ?? Math.max(...all.map(p => p[0]));
+  if (x1 - x0 < 6 * DAY) x0 = x1 - 6 * DAY;
+  const ys = all.map(p => p[1]).concat((o.band || []).filter(v => v != null));
   let y0 = o.min ?? Math.min(...ys), y1 = o.max ?? Math.max(...ys);
-  if (y1 === y0) { y0 -= 1; y1 += 1; }
-  const padY = (y1 - y0) * 0.12;
-  if (o.min == null) y0 -= padY;
-  if (o.max == null) y1 += padY;
-  const X = t => P.l + (t - x0) / (x1 - x0) * (W - P.l - P.r);
-  const Y = v => P.t + (1 - (v - y0) / (y1 - y0)) * (H - P.t - P.b);
-  const f = o.fmt || (v => Math.abs(v) >= 100 ? Math.round(v) : +v.toFixed(1));
-  let g = '';
-
+  if (o.min == null) { const pad = (y1 - y0) * .14 || Math.max(1, Math.abs(y1) * .02); y0 -= pad; y1 += pad; }
+  const ticks = o.ticks || [0, 1, 2, 3].map(i => { const v = y0 + (y1 - y0) * (i + .35) / 3.7; return [v, f(v)]; });
+  const L = o.ticks ? 4 : 8 + Math.max(...ticks.map(t => t[1].length)) * 7.4, R = W - 10;
+  const X = t => L + (t - x0) / (x1 - x0) * (R - L), Y = v => T + (y1 - v) / (y1 - y0) * (H - T - B);
+  let g = '', words = ''; // words are drawn last, so they stay readable over the line
   if (o.band && (o.band[0] != null || o.band[1] != null)) {
-    const top = Y(o.band[1] ?? y1), bot = Y(o.band[0] ?? y0);
-    g += `<rect x="${P.l}" y="${top}" width="${W - P.l - P.r}" height="${Math.max(0, bot - top)}" fill="${C.em}" opacity=".12"/>`;
-    g += `<text x="${W - P.r}" y="${top + 13}" text-anchor="end" class="cl" fill="${C.em}">target</text>`;
+    const a = Y(o.band[1] ?? y1), z = Y(o.band[0] ?? y0);
+    g += `<rect x="${L}" y="${a}" width="${R - L}" height="${Math.max(2, z - a)}" fill="var(--soft)"/><text x="${R - 4}" y="${a + 16}" text-anchor="end">Your target</text>`;
   }
-  const yt = o.ticks || [0, 1, 2, 3].map(i => y0 + (y1 - y0) * i / 3);
-  for (const v of yt) {
-    g += `<line x1="${P.l}" x2="${W - P.r}" y1="${Y(v)}" y2="${Y(v)}" class="grid"/>`;
-    g += `<text x="${P.l - 6}" y="${Y(v) + 4}" text-anchor="end" class="cl">${o.tickLabels ? o.tickLabels[v] ?? '' : f(v)}</text>`;
+  for (const [v, l] of ticks) {
+    g += `<line x1="${o.ticks ? 0 : L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" class="g"/>`;
+    if (l) words += o.ticks ? `<text x="0" y="${Y(v) - 7}">${esc(l)}</text>` : `<text x="${L - 8}" y="${Y(v) + 4.5}" text-anchor="end">${esc(l)}</text>`;
   }
-  const nx = W < 400 ? 3 : 4;
-  for (let i = 0; i < nx; i++) {
-    const t = x0 + (x1 - x0) * i / (nx - 1);
-    const lab = new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-    g += `<text x="${X(t)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === nx - 1 ? 'end' : 'middle'}" class="cl">${lab}</text>`;
+  if (o.start > x0 + DAY && o.start < x1) g += `<line x1="${X(o.start)}" x2="${X(o.start)}" y1="${T}" y2="${H - B}" stroke="var(--edge)" stroke-dasharray="3 4"/>`, words += `<text x="${X(o.start) + 6}" y="${T + 14}">Day 1</text>`;
+  g += `<text x="${L}" y="${H - 4}">${short(x0)}</text><text x="${W}" y="${H - 4}" text-anchor="end">${x1 >= Date.now() - DAY ? 'Today' : short(x1)}</text>`;
+  if (R - L > 230) g += `<text x="${(L + R) / 2}" y="${H - 4}" text-anchor="middle">${short((x0 + x1) / 2)}</text>`;
+  // shots: small petals along the bottom
+  const sh = (o.shots || []).filter(t => t >= x0 && t <= x1), sy = H - 32;
+  if (o.shots) {
+    g += sh.map(t => `<path d="M${X(t).toFixed(1)},${sy + 6}q-6,-7 0,-13q6,6 0,13Z" fill="var(--rose)"/>`).join('');
   }
-  for (const s of series) {
-    const pts = [...s.pts].sort((a, b) => a[0] - b[0]);
-    if (!pts.length) continue;
-    if (!s.faint && pts.length > 1) {
-      let d = '';
-      pts.forEach((p, i) => {
-        if (i === 0) d += `M${X(p[0])},${Y(p[1])}`;
-        else if (o.step) d += `H${X(p[0])}V${Y(p[1])}`;
-        else d += `L${X(p[0])},${Y(p[1])}`;
-      });
-      if (o.step && o.x1) d += `H${X(o.x1)}`;
-      g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
-    }
-    if (s.faint || (pts.length <= 40 && !s.nodots)) {
-      for (const p of pts) g += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="${s.faint ? 2.5 : 3.5}" fill="${s.color}" opacity="${s.faint ? .3 : 1}"/>`;
-    }
+  const path = pts => pts.map((p, i) => i ? (o.step ? `H${X(p[0]).toFixed(1)}V${Y(p[1]).toFixed(1)}` : `L${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`) : `M${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+  for (const [i, s] of o.series.entries()) {
+    const pts = [...s.pts].sort((a, b) => a[0] - b[0]); if (!pts.length) continue;
+    const end = pts.at(-1);
+    if (!i && !o.step && o.series.length === 1 && pts.length > 1) g += `<path d="${path(pts)}L${X(end[0]).toFixed(1)},${H - B}L${X(pts[0][0]).toFixed(1)},${H - B}Z" fill="var(--act)" opacity=".07"/>`;
+    if (s.raw) g += s.raw.map(p => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="2.4" fill="var(--act)" opacity=".28"/>`).join('');
+    g += `<path d="${path(pts)}" fill="none" stroke="var(--act)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" ${s.dash ? 'stroke-dasharray="2 7"' : ''}/>`;
+    if (!s.raw && pts.length < 25 && !o.step) g += pts.slice(0, -1).map(p => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="4" fill="var(--act)" stroke="var(--bg)" stroke-width="2"/>`).join('');
+    g += `<circle cx="${X(end[0])}" cy="${Y(end[1])}" r="6" fill="var(--act)" stroke="var(--bg)" stroke-width="2.5"/>`;
+    if (s.name) words += `<text x="${L + 4}" y="${Y(pts[0][1]) - 9}">${esc(s.name)}</text>`;
   }
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${o.label || 'chart'}">${g}</svg>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(o.label || 'Chart')}">${g}${words}<g class="cur" visibility="hidden"><line y1="${T}" y2="${H - B}" stroke="var(--ink)" stroke-width="1.5"/></g></svg><div class="tip" hidden></div>`;
+
+  // reading a day
+  const main = [...(o.series[0].raw || o.series[0].pts)].sort((a, b) => a[0] - b[0]), cur = el.querySelector('.cur'), tip = el.querySelector('.tip');
+  let at = -1;
+  const show = i => {
+    at = Math.max(0, Math.min(main.length - 1, i));
+    const p = main[at], x = X(p[0]), more = o.series.slice(1).map(s => s.pts.find(q => q[0] === p[0])?.[1]).filter(v => v != null);
+    cur.setAttribute('visibility', 'visible'); cur.firstChild.setAttribute('x1', x); cur.firstChild.setAttribute('x2', x);
+    tip.replaceChildren(Object.assign(document.createElement('b'), { textContent: [f(p[1]), ...more.map(f)].join('/') + (o.unit ? ' ' + o.unit : '') }), ` ${short(p[0])}`);
+    tip.hidden = false; const h = tip.offsetWidth / 2; tip.style.left = Math.max(h, Math.min(W - h, x)) + 'px';
+  };
+  const near = e => { const x = e.clientX - el.getBoundingClientRect().left; let b = 0; main.forEach((p, i) => { if (Math.abs(X(p[0]) - x) < Math.abs(X(main[b][0]) - x)) b = i; }); show(b); };
+  const off = () => { at = -1; cur.setAttribute('visibility', 'hidden'); tip.hidden = true; };
+  el.tabIndex = 0;
+  el.onpointerdown = near; el.onpointermove = e => { if (e.pointerType === 'mouse' || e.buttons || e.pressure) near(e); };
+  el.onpointerleave = el.onblur = off;
+  el.onkeydown = e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); show(at < 0 ? main.length - 1 : at + d); } };
+}
+
+// A small line with no axes, for the list under the main chart.
+export function spark(el, pts, { x0, x1, step, min, max }) {
+  const W = el.clientWidth, H = 34; if (!W || !pts.length) return;
+  let lo = min ?? Math.min(...pts.map(p => p[1])), hi = max ?? Math.max(...pts.map(p => p[1])); if (hi === lo) { lo -= 1; hi += 1; }
+  const X = t => 3 + (t - x0) / (x1 - x0 || 1) * (W - 8), Y = v => 5 + (hi - v) / (hi - lo) * (H - 10), e = pts.at(-1);
+  const d = pts.map((p, i) => i ? (step ? `H${X(p[0]).toFixed(1)}V${Y(p[1]).toFixed(1)}` : `L${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`) : `M${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+  el.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true"><path d="${d}" fill="none" stroke="var(--act)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(e[0])}" cy="${Y(e[1])}" r="3.6" fill="var(--act)"/></svg>`;
 }

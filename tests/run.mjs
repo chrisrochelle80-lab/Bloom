@@ -76,7 +76,7 @@ T('backup and restore', async () => {
   }
   // full round trip into a new phone, straight from the setup screen
   const q = await open(b, s.url); await q.setInputFiles('#restore', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(txt) });
-  await Promise.all([q.waitForEvent('load'), q.click('dialog[open] [type=submit]')]); await q.waitForSelector('.hero .big');
+  await Promise.all([q.waitForEvent('load'), q.click('dialog[open] [type=submit]')]); await q.waitForSelector('.hero h1');
   eq('everything comes back', await ev(q, async ({ S, DB }) => [S.recs.length, [...new Uint8Array((await DB.get('blobs', 'ph')).buf)], S.set.pin ?? null]), [n0, [1, 2, 3, 250], null]);
 });
 T('passcode covers an open entry', async () => {
@@ -178,7 +178,7 @@ T('every button works and every form saves', async () => {
   const skip = /^(erase|hrun|icsfile|reload|backup|print|pinoff)$/, bad = []; let n = 0;
   for (const route of ['today', 'journal', 'photos', 'compare', 'trends', 'more', 'meds', 'labs', 'appts', 'milestones', 'summary', 'health', 'reminders', 'settings']) {
     await go(p, route);
-    const keys = await p.evaluate(() => { const seen = new Set(); return [...document.querySelectorAll('#view [data-a]')].map((e, i) => { const r = e.dataset.a === 'edit' ? 'edit:' + (e.querySelector('.tag')?.outerHTML || e.closest('section,details')?.textContent.slice(0, 8)) : e.dataset.a + (e.dataset.f || e.dataset.med || (e.dataset.a === 'med' ? e.dataset.id : '') || ''); if (seen.has(r)) return null; seen.add(r); return [i, r, e.dataset.a]; }).filter(Boolean); });
+    const keys = await p.evaluate(() => { const seen = new Set(); return [...document.querySelectorAll('#view [data-a]')].map((e, i) => { const r = e.dataset.a === 'edit' ? 'edit:' + (e.querySelector('.ic')?.outerHTML || e.closest('section,details')?.textContent.slice(0, 8)) : e.dataset.a + (e.dataset.f || e.dataset.med || (e.dataset.a === 'med' ? e.dataset.id : '') || ''); if (seen.has(r)) return null; seen.add(r); return [i, r, e.dataset.a]; }).filter(Boolean); });
     for (const [i, k, a] of keys) {
       if (skip.test(a)) continue;
       p.errs.length = 0; n++;
@@ -204,7 +204,7 @@ T('updates are all or nothing', async () => {
   w.fail = null; writeFileSync(`${two}/app/charts.js`, '// half published'); await p.reload(); await p.waitForTimeout(700); await p.reload(); await p.waitForSelector('.hero'); eq('half-published site: old version keeps working', await tag(), 'one');
   cpSync(ROOT + 'app/charts.js', `${two}/app/charts.js`); await p.reload(); await p.waitForSelector('[data-a=update]', { timeout: 5000 }); eq('not swapped under you', await tag(), 'one');
   await Promise.all([p.waitForEvent('load'), p.click('[data-a=update]')]); await p.waitForSelector('.hero'); eq('tap Update: new version', await tag(), 'two');
-  w.fail = /./; await p.reload(); await p.waitForSelector('.hero .big'); eq('works offline', await tag(), 'two'); w.close();
+  w.fail = /./; await p.reload(); await p.waitForSelector('.hero h1'); eq('works offline', await tag(), 'two'); w.close();
 });
 T('moving up from the previous version', async () => {
   const w = await serve(version('44e1985')), c = await b.newContext({ serviceWorkers: 'allow' }), p = await c.newPage(); await p.route(/googleapis|gstatic/, r => r.abort());
@@ -232,7 +232,7 @@ check('Today opens', /Day 31/.test(await p.textContent('#view')), '');
 T('an interrupted move from the previous version still starts', async () => {
   const w = await serve(version('44e1985')), c = await b.newContext({ serviceWorkers: 'allow' }), p = await c.newPage(); await p.route(/googleapis|gstatic/, r => r.abort());
   await p.goto(w.url); await setup(p); await p.waitForFunction(() => navigator.serviceWorker.controller); await p.waitForTimeout(400);
-  w.root = ROOT; w.fail = /core\.js|sw\.js/; await p.reload(); await p.waitForTimeout(700); w.fail = null; await p.reload(); await p.waitForSelector('.hero .big', { timeout: 5000 }); check('starts', true); w.close();
+  w.root = ROOT; w.fail = /core\.js|sw\.js/; await p.reload(); await p.waitForTimeout(700); w.fail = null; await p.reload(); await p.waitForSelector('.hero h1', { timeout: 5000 }); check('starts', true); w.close();
 });
 
 const t0 = Date.now(), names = Object.keys(tests).filter((_, i) => i % parts === part - 1);

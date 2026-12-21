@@ -45,7 +45,7 @@ setInterval(newDay, 30000);
 const ACT = {
   add: quickAdd,
   inj: d => injForm(null, d.med),
-  pill: d => togglePill(d.med, +d.slot),
+  pill: d => { S.ui.ticked = d.med + d.slot; return togglePill(d.med, +d.slot); },
   prn: d => prnPill(d.med),
   checkin: () => checkinForm(),
   weekly: () => weeklyForm(),
@@ -59,9 +59,8 @@ const ACT = {
   cpose: d => { S.ui.cmp = { ...S.ui.cmp, pose: d.f, a: null, b: null }; render(); },
   cmode: d => { S.ui.cmp.mode = d.f; render(); },
   range: d => { S.ui.tr.range = +d.f; render(); },
-  sc: d => { const a = S.ui.tr.sc, i = a.indexOf(d.f); if (i >= 0) a.splice(i, 1); else { if (a.length >= 4) a.shift(); a.push(d.f); } render(); },
-  meas: d => { S.ui.tr.meas = d.f; render(); },
-  lab: d => { S.ui.tr.lab = d.f; render(); },
+  tsel: d => { S.ui.tr.sel = d.f; render(); scrollTo({ top: 0, behavior: 'smooth' }); },
+  trend: d => { S.ui.tr = { range: 0, sel: d.f }; location.hash = '#trends'; },
   med: d => medForm(d.id ? med(d.id) : null),
   refill: d => refillForm(med(d.id)),
   addvial: d => vialForm(null, d.med),
@@ -77,7 +76,6 @@ const ACT = {
   icsfile: icsFile,
   hrun: runShortcut,
   hpaste: () => healthPaste(),
-  hhide: async () => { await saveSet(d => { d.healthHide = true; }); render(); },
   cust: d => custForm(d.f),
   backup, erase: eraseForm, pin: pinForm,
   pinoff: async () => { await saveSet(d => { d.pin = null; delete d.pinTry; }); render(); toast('Passcode off'); },
@@ -133,7 +131,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden || !S.ui.hwait || Date.now() - S.ui.hwait > 600000) return;
   S.ui.hwait = 0;
   // A tap is needed before iPhone lets Bloom read the clipboard, so offer one big button.
-  setTimeout(() => whenUnlocked(() => sheet('Apple Health', '<p>Welcome back. Tap below to bring in the readings the shortcut copied.</p><button type="button" class="btn em wide" id="hgo">Paste Health data</button>', null, { init: f => f.querySelector('#hgo').onclick = () => { closeSheet(); healthPaste(); } })), 300);
+  setTimeout(() => whenUnlocked(() => sheet('Apple Health', '<p>Welcome back. Tap below to bring in the readings the shortcut copied.</p><button type="button" class="btn wide" id="hgo">Paste Health data</button>', null, { init: f => f.querySelector('#hgo').onclick = () => { closeSheet(); healthPaste(); } })), 300);
 });
 
 // ---------- updates ----------

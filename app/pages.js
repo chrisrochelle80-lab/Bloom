@@ -3,30 +3,20 @@ import { DB } from './db.js';
 import * as U from './util.js';
 import { makePin } from './lock.js';
 import { DATA_VERSION } from './migrate.js';
+import { flower } from './views.js';
 import {
-  S, L, F, find, med, injMeds, pillMeds, vol, doseOn, nextChange, regimens, nextDue, dosesLeft, pillDaysLeft, vials, expired, onSchedule, adherence, reschedule, milestones, top, after, sheet, toast,
+  S, L, F, ICON, item, cap, find, med, injMeds, pillMeds, vol, doseOn, nextChange, regimens, nextDue, dosesLeft, pillDaysLeft, vials, expired, onSchedule, adherence, reschedule, milestones, top, after, sheet, toast,
   commit, saveSet, saveFailed, rerender, DEF, INJ_NAMES, FREQ, SLOTS, WD, weekly, freqText, nextDueDay, LEVELS, wu, lu, shareOrDownload, closeSheet
 } from './core.js';
 const { $, $$, esc } = U;
 
 export function vMore() {
-  const st = moreStatus();
-  const items = [
-    ['meds', 'Medications and supplies', 'Doses, vials, pill counts, refills'],
-    ['labs', 'Lab results', 'Levels over time and your targets'],
-    ['appts', 'Appointments and questions', 'Visits, and questions to bring'],
-    ['milestones', 'Milestones and firsts', 'Anniversaries and moments to keep'],
-    ['summary', 'Summary for your doctor', 'One page to share at appointments'],
-    ['health', 'Apple Health', 'Bring in weight, blood pressure, heart rate, sleep'],
-    ['reminders', 'Reminders', 'Add dose reminders to Calendar'],
-    ['settings', 'Settings and backup', 'Passcode, check-in items, backup']
-  ];
-  const dot = c => `<span class="dot ${c || 'off'}" role="img" aria-label="${DOTL[c] || 'No status'}"></span>`;
-  const line = (k, d) => `<p class="xs mut">${st[k] ? `<b class="st ${st[k][0]}">${esc(st[k][1])}</b> · ` : ''}${d}</p>`;
-  return `${top('More')}<div class="wrap"><div class="list" style="margin-top:8px">
-      <label class="chev">${dot()}<div><b>Import a file</b><p class="xs mut">Add labs or medications Claude prepared for you</p></div><input type="file" accept=".json,application/json" id="importfile" hidden></label>${items.map(([h, t, d]) => `<a class="chev" href="#${h}">${dot(st[h]?.[0])}<div><b>${t}</b>${line(h, d)}</div></a>`).join('')}</div>
-    <p class="xs mut legend" style="margin-top:14px">${dot('g')} Up to date ${dot('y')} Due soon ${dot('r')} Needs attention</p>
-    <p class="sm mut" style="margin-top:14px">Everything in Bloom is stored on this phone only. Nothing is sent anywhere. Back up from Settings so you never lose it.</p></div>`;
+  const st = moreStatus(), dot = c => `<span class="dot ${c || 'off'}" role="img" aria-label="${DOTL[c] || ''}" ${c ? '' : 'aria-hidden="true"'}></span>`;
+  const items = [['meds', 'Medications'], ['labs', 'Lab results'], ['appts', 'Appointments and questions'], ['summary', 'Summary for your doctor'], ['milestones', 'Milestones and firsts'], ['health', 'Apple Health'], ['reminders', 'Reminders'], ['settings', 'Settings and backup']];
+  return `${top('More')}<div class="wrap"><label class="it chev first">${dot()}<span class="grow"><b>Import a file</b><small>Labs or medications Claude prepared for you</small></span><input type="file" accept=".json,application/json" id="importfile" class="vh"></label>
+    ${items.map(([h, t]) => item(t, st[h] ? esc(st[h][1]) : '', { href: '#' + h, pre: dot(st[h]?.[0]), cls: 'chev' })).join('')}
+    <p class="xs mut legend" style="margin-top:16px">${dot('g')} Up to date ${dot('y')} Due soon ${dot('r')} Needs attention</p>
+    <p class="xs mut" style="margin-top:10px">Everything is stored on this phone only. Nothing is sent anywhere.</p></div>`;
 }
 const DOTL = { g: 'Up to date', y: 'Due soon', r: 'Needs attention' };
 // Status for each More item: [colour g|y|r, short text]. Items without data that ages get no colour.
@@ -47,10 +37,10 @@ function moreStatus() {
   // appointments: something booked is green; otherwise ages from the last visit
   const ap = L('appt'), next = ap.filter(a => a.date >= t).pop(), last = ap.find(a => a.date < t);
   if (next) out.appts = ['g', `Next ${U.fmt(next.date)}`];
-  else if (last) out.appts = [U.diff(last.date, t) <= 90 ? 'y' : 'r', `Nothing booked · last ${U.fmt(last.date)}`];
+  else if (last) out.appts = [U.diff(last.date, t) <= 90 ? 'y' : 'r', `Nothing booked, last ${U.fmt(last.date)}`];
   // Apple Health: last sync. Green within 2 days, yellow within a week
   const h = L('health')[0];
-  if (h) out.health = [age(h.date, 2, 7), `Latest ${ago(h.date)}`];
+  if (h) out.health = [age(h.date, 2, 7), `Latest reading ${ago(h.date)}`];
   // backup: green within 2 weeks, yellow within a month
   if (s.lastBackup) out.settings = [age(s.lastBackup, 14, 30), `Backed up ${ago(s.lastBackup)}`];
   else if (S.recs.length) out.settings = ['r', 'No backup yet'];
@@ -59,30 +49,29 @@ function moreStatus() {
 
 // ---------- medications ----------
 export function vMeds() {
-  const t = U.today();
-  const injCards = S.set.meds.filter(m => m.kind === 'injection').map(m => {
-    const { dose, interval } = doseOn(m), v = vol(m, dose), dl = dosesLeft(m), vs = vials(m.id), next = nextChange(m);
-    const regs = regimens(m.id).reverse();
-    return `<div class="card ${m.active === false ? 'line' : ''}">
-      <div class="row sb"><div><h3>${esc(m.name || 'Injection')}</h3><p class="sm mut">${dose ?? '?'} mg every ${interval} days${v != null ? ` · ${m.conc} mg/mL · draw ${v} mL` : ''}${m.active === false ? ' · stopped' : ''}</p></div><button class="btn sm soft" data-a="med" data-id="${m.id}">Edit</button></div>
-      ${m.active !== false ? `<p class="sm" style="margin-top:8px">Next due <b>${U.fmt(nextDue(m), { wd: 1 })}</b></p>` : ''}${next ? `<p class="sm">Changes to <b>${next.dose} mg every ${next.interval} days</b> on ${U.fmt(next.date, { wd: 1 })}</p>` : ''}
-      <h3 style="margin-top:16px;font-size:15px">Vials</h3>
-      ${vs.length ? vs.map(x => `<button data-a="vial" data-id="${x.id}" style="display:block;width:100%;text-align:left;background:none;border:0;padding:10px 0;color:inherit"><div class="row sb"><span class="sm">${x.lot ? 'Lot ' + esc(x.lot) + ' · ' : ''}${x.date ? `opened ${U.fmt(x.date)}` : 'not opened yet'}${x.conc && x.conc !== m.conc ? ` · <b>${x.conc} mg/mL</b>` : ''}${x.exp ? (expired(x) ? ' · <b class="wr">expired</b>' : ` · exp ${U.fmt(x.exp)}`) : ''}</span><b class="sm nowrap">${x.remainMl} / ${x.totalMl} mL</b></div><div class="meter ${x.remainMl / x.totalMl < .2 ? 'low' : ''}"><i style="width:${Math.min(100, x.remainMl / x.totalMl * 100)}%"></i></div></button>`).join('') : '<p class="sm mut">No vial tracked yet.</p>'}
-      ${dl != null ? `<p class="sm" style="margin-top:6px">About <b>${U.plural(dl, 'dose')}</b> left${dl > 0 ? `, enough until around <b>${U.fmt(U.add(nextDue(m), (dl - 1) * interval))}</b>` : ''}.</p>` : ''}
-      <button class="btn sm soft" style="margin-top:10px" data-a="addvial" data-med="${m.id}">+ Add vial</button>
-      ${regs.length ? `<details style="margin-top:14px"><summary class="sm b">Dose history (${regs.length})</summary>${regs.map(r => `<button class="lnk sm" style="display:block" data-a="edit" data-id="${r.id}">${U.fmt(r.date)} · ${r.dose} mg every ${r.interval} days</button>`).join('')}</details>` : ''}
-    </div>`;
+  const all = S.set.meds, on = m => m.active !== false, head = (m, name) => `<div class="gh"><h2>${esc(name)}</h2><button class="lnk" data-a="med" data-id="${m.id}" aria-label="Edit ${esc(name)}">Edit</button></div>`;
+  const shots = all.filter(m => m.kind === 'injection' && on(m)).map(m => {
+    const { dose, interval } = doseOn(m), v = vol(m, dose), dl = dosesLeft(m), vs = vials(m.id), next = nextChange(m), regs = regimens(m.id).reverse();
+    const vial = x => { const left = x.remainMl / x.totalMl; return `<button class="it" data-a="vial" data-id="${x.id}"><span class="grow"><b>${x.date ? `Vial opened ${U.fmt(x.date)}` : 'Vial, not opened yet'}</b><small>${[x.conc && x.conc !== m.conc && `<b class="in">${x.conc} mg/mL</b>`, x.exp && (expired(x) ? `<b class="in wr">expired ${U.fmt(x.exp)}</b>` : `expires ${U.fmt(x.exp)}`), x.lot && `lot ${esc(x.lot)}`].filter(Boolean).join(', ')}</small><span class="meter ${left < .2 ? 'low' : ''}"><i style="width:${Math.min(100, left * 100)}%"></i></span></span><span class="sm nowrap">${x.remainMl} of ${x.totalMl} mL</span></button>`; };
+    return `<section class="sec">${head(m, m.name || 'Injection')}
+      <p>${dose ?? '?'} mg every ${interval} days${v != null ? `. Draw <b>${v} mL</b> of ${m.conc} mg/mL` : ''}.</p>
+      <p class="sm mut" style="margin-top:4px">Next shot ${U.fmt(nextDue(m), { wd: 1 })}.${dl != null ? ` ${U.plural(dl, 'full dose')} left${dl > 0 ? `, enough until about ${U.fmt(U.add(nextDue(m), (dl - 1) * interval))}` : ''}.` : ''}</p>
+      ${next ? `<p class="note sm" style="margin-top:12px">Changes to <b>${next.dose} mg every ${next.interval} days</b> on ${U.fmt(next.date, { wd: 1 })}.</p>` : ''}
+      <div style="margin-top:12px">${vs.map(vial).join('')}</div>
+      <button class="lnk" data-a="addvial" data-med="${m.id}">Add a vial</button>
+      ${regs.length ? `<details><summary class="lnk">Dose history (${regs.length})</summary>${regs.map(r => item(`${r.dose} mg every ${r.interval} days`, `From ${U.fmt(r.date, { year: 1 })}`, { a: 'edit', data: `data-id="${r.id}"`, cls: 'chev' })).join('')}</details>` : ''}</section>`;
   }).join('');
-  const pillCards = S.set.meds.filter(m => m.kind === 'pill').map(m => {
-    const d = pillDaysLeft(m);
-    return `<div class="card ${m.active === false ? 'line' : ''}"><div class="row sb"><div><h3>${esc(m.name)}</h3><p class="sm mut">${esc(m.strength || '')} · ${freqText(m)}${m.perDose > 1 ? ` · ${m.perDose} per dose` : ''}${m.note ? ` · ${esc(m.note)}` : ''}${m.active === false ? ' · stopped' : ''}</p></div><button class="btn sm soft" data-a="med" data-id="${m.id}">Edit</button></div>
-      <div class="row sb" style="margin-top:10px"><p class="sm">${m.stock != null ? `<b>${m.stock}</b> on hand${d != null && m.slots.length ? ` · about ${U.plural(d, 'day')}` : ''}` : '<span class="mut">Not counting pills</span>'}</p><button class="btn sm pk" data-a="refill" data-id="${m.id}">+ Refill</button></div></div>`;
-  }).join('');
-  const sup = S.set.supplies.map(x => `<div class="row sb" style="padding:10px 0;border-top:1px solid var(--line)"><button data-a="supply" data-id="${x.id}" style="background:none;border:0;text-align:left;color:inherit;padding:0" class="grow"><b>${esc(x.name)}</b><p class="xs mut">${x.perInj} per injection</p></button>
-    ${x.count != null ? `<div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm soft" data-a="sup" data-id="${x.id}" data-d="-1" aria-label="One less">−</button><b style="min-width:2.5em;text-align:center">${x.count}</b><button class="btn sm soft" data-a="sup" data-id="${x.id}" data-d="1" aria-label="One more">+</button></div>` : `<button class="btn sm soft" data-a="supply" data-id="${x.id}">Count</button>`}</div>`).join('');
-  return `${top('Medications', 'more', '<button class="btn em sm" data-a="med">+ Add</button>')}
-    <div class="wrap stack" style="margin-top:8px">${injCards}${pillCards}
-      <div class="card"><div class="row sb"><h3>Injection supplies</h3><button class="lnk" data-a="supply">+ Add</button></div><p class="xs mut" style="margin-bottom:6px">Counts go down automatically each time you log an injection.</p>${sup}</div>
+  const pill = m => {
+    const d = pillDaysLeft(m), sub = [esc(m.strength || ''), freqText(m).replace(/^./, c => c.toLowerCase()), m.perDose > 1 && `${esc(m.perDose)} per dose`, m.note && esc(m.note)].filter(Boolean).join(', ');
+    return `<div class="it"><button class="plain grow" data-a="med" data-id="${m.id}"><b>${esc(m.name)}</b><small>${sub}</small>${on(m) && m.stock != null ? `<small>${m.stock} on hand${d != null && m.slots.length ? `, about ${U.plural(d, 'day')}` : ''}</small>` : ''}</button>${on(m) ? `<button class="lnk" data-a="refill" data-id="${m.id}" aria-label="${m.stock != null ? 'Refill' : 'Count'} ${esc(m.name)}">${m.stock != null ? 'Refill' : 'Count'}</button>` : ''}<button class="lnk" data-a="med" data-id="${m.id}" aria-label="Edit ${esc(m.name)}">Edit</button></div>`;
+  };
+  const pills = all.filter(m => m.kind === 'pill' && on(m)), off = all.filter(m => !on(m));
+  const sup = S.set.supplies.map(x => `<div class="it"><button class="plain grow" data-a="supply" data-id="${x.id}"><b>${esc(x.name)}</b><small>${x.perInj} per shot</small></button>${x.count != null ? `<span class="step"><button data-a="sup" data-id="${x.id}" data-d="-1" aria-label="One less, ${esc(x.name)}">−</button><b>${x.count}</b><button data-a="sup" data-id="${x.id}" data-d="1" aria-label="One more, ${esc(x.name)}">+</button></span>` : `<button class="lnk" data-a="supply" data-id="${x.id}" aria-label="Count ${esc(x.name)}">Count</button>`}</div>`).join('');
+  return `${top('Medications', 'more', '<button class="btn sm" data-a="med">Add</button>')}
+    <div class="wrap">${shots}
+      ${pills.length ? `<section class="sec"><h2>Pills</h2>${pills.map(pill).join('')}</section>` : ''}
+      <section class="sec"><div class="gh"><h2>Shot supplies</h2><button class="lnk" data-a="supply">Add</button></div><p class="hint" style="margin:0 0 6px">Counts go down by themselves each time you log a shot.</p>${sup}</section>
+      ${off.length ? `<section class="sec"><h2>Stopped</h2>${off.map(pill).join('')}</section>` : ''}
     </div>`;
 }
 
@@ -90,18 +79,19 @@ export function vMeds() {
 export function vLabs() {
   const labs = L('lab'), defs = S.set.labs;
   const latest = defs.map(d => { const r = labs.find(x => x.vals?.[d.k] != null); return r ? { d, v: r.vals[d.k], date: r.date } : null; }).filter(Boolean);
-  const status = (d, v) => d.lo != null && v < d.lo ? ['below', 'down'] : d.hi != null && v > d.hi ? ['above', 'down'] : (d.lo != null || d.hi != null) ? ['in range', 'up'] : ['', ''];
-  return `${top('Lab results', 'more', '<button class="btn em sm" data-a="labadd">+ Add</button>')}
+  const status = (d, v) => d.lo != null && v < d.lo ? ['below target', 'wr'] : d.hi != null && v > d.hi ? ['above target', 'wr'] : (d.lo != null || d.hi != null) ? ['in target', ''] : ['', ''];
+  const target = d => d.lo != null && d.hi != null ? `, target ${d.lo} to ${d.hi}` : d.lo != null ? `, target ${d.lo} or more` : d.hi != null ? `, target up to ${d.hi}` : '';
+  return `${top('Lab results', 'more', '<button class="btn sm" data-a="labadd">Add</button>')}
     <div class="wrap">
-    ${latest.length ? `<section class="sec" style="margin-top:12px"><h2>Latest</h2><table class="cmpt"><tr><th>Test</th><th style="text-align:right">Result</th><th style="text-align:right">Target</th></tr>
-      ${latest.map(({ d, v, date }) => { const [w, c] = status(d, v); return `<tr><td>${esc(d.l)}<br><span class="xs mut">${U.fmt(date)}</span></td><td class="n"><b>${v}</b> <span class="xs mut">${esc(d.u)}</span><br><span class="xs ${c}">${w}</span></td><td class="n mut">${d.lo ?? ''}${d.lo != null || d.hi != null ? '–' : ''}${d.hi ?? ''}</td></tr>`; }).join('')}</table></section>` : `<div class="card pk" style="margin-top:12px"><h3>No results yet</h3><p class="sm">When you get bloodwork back, add it here to track your levels over time. Ask your provider which numbers they're aiming for and add those as targets.</p></div>`}
-    <button class="btn soft wide" style="margin-top:16px" data-a="labdefs">Edit tests and target ranges</button>
-    ${labs.length ? `<section class="sec"><h2>History</h2>${labs.map(r => `<button class="ent" data-a="edit" data-id="${r.id}"><span class="tag ln">Lb</span><div class="body"><b>${U.fmt(r.date, { wd: 1 })}${r.timing ? ` · ${esc(r.timing)}` : ''}</b><p>${defs.filter(d => r.vals?.[d.k] != null).map(d => `${esc(d.l)} ${r.vals[d.k]}`).join(' · ')}</p></div></button>`).join('')}</section>` : ''}
+    ${latest.length ? `<section class="sec"><h2>Latest</h2>
+      ${latest.map(({ d, v, date }) => { const [w, c] = status(d, v); return `<button class="it chev" data-a="trend" data-f="l:${esc(d.k)}"><span class="grow"><b>${esc(d.l)}</b><small>${U.fmt(date)}${target(d)}</small></span><span class="val"><b>${esc(v)}</b> <small>${esc(d.u)}</small>${w ? `<small class="${c}">${w}</small>` : ''}</span></button>`; }).join('')}</section>` : `<p style="margin-top:12px">When you get bloodwork back, add it here to see your levels over time. Ask your provider which numbers they're aiming for and add those as targets.</p>`}
+    <button class="lnk" style="margin-top:10px" data-a="labdefs">Edit tests and targets</button>
+    ${labs.length ? `<section class="sec"><h2>By date</h2>${labs.map(r => item(U.fmt(r.date, { wd: 1, year: 1 }), [r.timing && esc(cap(r.timing)), defs.filter(d => r.vals?.[d.k] != null).map(d => `${esc(d.l)} ${esc(r.vals[d.k])}`).join(', ')].filter(Boolean).join('<br>'), { a: 'edit', data: `data-id="${r.id}"`, cls: 'chev' })).join('')}</section>` : ''}
     </div>`;
 }
 export function labDefsForm() {
   const defs = S.set.labs;
-  const row = (d, i) => `<div class="area"><div class="grid2">${F.text('l' + i, 'Test', d.l)}${F.text('u' + i, 'Unit', d.u)}</div><div class="grid2" style="margin-top:8px">${F.num('lo' + i, 'Target low', d.lo)}${F.num('hi' + i, 'Target high', d.hi)}</div><input type="hidden" name="k${i}" value="${esc(d.k)}"></div>`;
+  const row = (d, i) => `<div class="area"><div class="grid2">${F.text('l' + i, 'Test', d.l)}${F.text('u' + i, 'Unit', d.u)}</div><div class="grid2" style="margin-top:12px">${F.num('lo' + i, 'Target low', d.lo)}${F.num('hi' + i, 'Target high', d.hi)}</div><input type="hidden" name="k${i}" value="${esc(d.k)}"></div>`;
   const body = `<p class="hint">Use the target ranges your provider gives you. Clear a test's name to remove it.</p>${defs.map(row).join('')}${row({ k: '', l: '', u: '', lo: null, hi: null }, defs.length)}`;
   sheet('Tests and targets', body, async fd => {
     const out = [];
@@ -118,16 +108,16 @@ export function vAppts() {
   const t = U.today(), qs = L('question');
   const open = qs.filter(q => !q.done), done = qs.filter(q => q.done);
   const ap = L('appt'), up = ap.filter(a => a.date >= t).reverse(), past = ap.filter(a => a.date < t);
-  const appt = a => `<button class="ent" data-a="edit" data-id="${a.id}"><span class="tag ln">Dr</span><div class="body"><b>${esc(a.kind)} · ${U.fmt(a.date, { wd: 1 })}${a.time ? ' ' + U.fmtTime(a.time) : ''}</b><p>${esc(a.provider || '')}${a.notes ? `<br>${esc(a.notes.slice(0, 200))}` : ''}</p></div></button>`;
-  return `${top('Appointments', 'more', '<button class="btn em sm" data-a="apptadd">+ Add</button>')}
+  const appt = a => item(esc(a.kind), [`${U.fmt(a.date, { wd: 1 })}${a.time ? ' at ' + U.fmtTime(a.time) : ''}${a.provider ? ', ' + esc(a.provider) : ''}`, a.notes && esc(a.notes.slice(0, 200))].filter(Boolean).join('<br>'), { a: 'edit', data: `data-id="${a.id}"`, cls: 'chev' });
+  return `${top('Appointments', 'more', '<button class="btn sm" data-a="apptadd">Add</button>')}
     <div class="wrap">
-    <section class="sec" style="margin-top:12px"><h2>Questions to ask</h2>
-      <form class="row" id="qadd" style="flex-wrap:nowrap"><label class="f grow"><input name="q" placeholder="Add a question…" aria-label="New question" autocomplete="off"></label><button class="btn em">Add</button></form>
-      <div class="card" style="margin-top:12px;padding-block:4px">${open.length ? open.map(q => `<div class="q"><input type="checkbox" data-a="qdone" data-id="${q.id}" aria-label="Mark asked"><button data-a="edit" data-id="${q.id}" style="background:none;border:0;padding:0;text-align:left;color:inherit" class="grow">${esc(q.text)}<p class="xs mut">${U.fmt(q.date)}</p></button></div>`).join('') : '<p class="empty">Write questions down as they come up, then tick them off at your visit.</p>'}</div>
-      ${done.length ? `<details style="margin-top:12px"><summary class="sm b">Asked (${done.length})</summary>${done.map(q => `<button class="ent" data-a="edit" data-id="${q.id}" style="margin-top:8px"><div class="body"><b>${esc(q.text)}</b><p>${esc(q.answer || 'No answer noted')}</p></div></button>`).join('')}</details>` : ''}
+    <section class="sec"><h2>Coming up</h2>${up.length ? up.map(appt).join('') : '<p class="empty">Nothing booked.</p>'}</section>
+    <section class="sec"><h2>Questions to ask</h2>
+      <form class="row" id="qadd" style="flex-wrap:nowrap;margin:4px 0 12px"><label class="f grow"><input name="q" placeholder="Add a question" aria-label="New question" autocomplete="off" enterkeyhint="done"></label><button class="btn">Add</button></form>
+      ${open.length ? open.map(q => `<div class="it"><button class="ckb" data-a="qdone" data-id="${q.id}" aria-label="Mark as asked: ${esc(q.text)}"><span class="ck">${ICON.tick}</span></button><button class="plain grow" data-a="edit" data-id="${q.id}">${esc(q.text)}<small>${U.fmt(q.date)}</small></button></div>`).join('') : '<p class="empty">Write questions down as they come up, then tick them off at your visit.</p>'}
+      ${done.length ? `<details><summary class="lnk">Already asked (${done.length})</summary>${done.map(q => item(esc(q.text), esc(q.answer || 'No answer noted'), { a: 'edit', data: `data-id="${q.id}"`, cls: 'chev' })).join('')}</details>` : ''}
     </section>
-    <section class="sec"><h2>Upcoming</h2>${up.length ? up.map(appt).join('') : '<p class="empty">Nothing scheduled.</p>'}</section>
-    ${past.length ? `<section class="sec"><h2>Past</h2>${past.map(appt).join('')}</section>` : ''}
+    ${past.length ? `<section class="sec"><h2>Past visits</h2>${past.map(appt).join('')}</section>` : ''}
     </div>`;
 }
 
@@ -135,10 +125,10 @@ export function vAppts() {
 export function vMilestones() {
   const t = U.today(), ms = milestones().filter((m, i, a) => m.date <= t || a.findIndex(x => x.date > t) >= i - 2);
   const fs = L('first');
-  return `${top('Milestones', 'more', '<button class="btn em sm" data-a="first">+ A first</button>')}
+  return `${top('Milestones', 'more', '<button class="btn sm" data-a="first">Add a first</button>')}
     <div class="wrap">
-    <section class="sec" style="margin-top:12px"><h2>Your HRT timeline</h2><div class="card" style="padding-block:6px">${ms.map(m => `<div class="ms ${m.date <= t ? 'done' : ''}"><span class="d"></span><div><b>${m.label}</b><p class="xs mut">${U.fmt(m.date, { wd: 1, year: 1 })}</p></div><span class="sm ${m.date <= t ? 'mut' : 'b'}">${m.date <= t ? 'Reached' : U.rel(m.date)}</span></div>`).join('')}</div></section>
-    <section class="sec"><h2>Firsts</h2>${fs.length ? fs.map(f => `<button class="ent" data-a="edit" data-id="${f.id}"><span class="tag pk">1st</span><div class="body"><b>${esc(f.title)}</b><p>${U.fmt(f.date, { wd: 1 })} · Day ${U.diff(S.set.startDate, f.date) + 1}${f.note ? `<br>${esc(f.note)}` : ''}</p></div></button>`).join('') : '<div class="card pk"><p>The small moments are the ones you\'ll want to remember: the first time a stranger gets it right, the first time you catch yourself in a mirror and smile. Save them here.</p></div>'}</section>
+    <section class="sec"><h2>Firsts</h2>${fs.length ? fs.map(f => item(esc(f.title), [`${U.fmt(f.date, { wd: 1 })}, ${U.dayLabel(S.set.startDate, f.date).toLowerCase()}`, f.note && esc(f.note)].filter(Boolean).join('<br>'), { a: 'edit', data: `data-id="${f.id}"`, cls: 'chev' })).join('') : '<p class="empty">The small moments are the ones you\'ll want to remember: the first time a stranger gets it right, the first time you catch yourself in a mirror and smile. Save them here.</p>'}</section>
+    <section class="sec"><h2>Your timeline</h2>${ms.map(m => `<div class="ms ${m.date <= t ? 'done' : ''}"><span class="d"></span><div><b>${m.label}</b><p class="xs mut">${U.fmt(m.date, { wd: 1, year: 1 })}</p></div><span class="sm ${m.date <= t ? 'mut' : 'b'}">${m.date <= t ? 'Reached' : U.rel(m.date)}</span></div>`).join('')}</section>
     </div>`;
 }
 
@@ -161,7 +151,7 @@ function buildSummary(k) {
     return a === z ? `${U.r1(get(z))} ${unit} (${U.fmt(z.date)})` : `${U.r1(get(a))} (${U.fmt(a.date)}) → ${U.r1(get(z))} ${unit} (${U.fmt(z.date)})`;
   };
   const secs = [], dn = U.diff(s.startDate, t);
-  secs.push({ h: 'Overview', rows: [['Name', s.name || '—'], ['Start date', `${Y(s.startDate)} (${dn >= 0 ? `day ${dn + 1}` : `in ${U.plural(-dn, 'day')}`})`], ['Period covered', before ? `Up to ${Y(t)}, before starting` : `${Y(from)} to ${Y(t)}`]] });
+  secs.push({ h: 'Overview', rows: [['Name', s.name || 'Not given'], ['Start date', `${Y(s.startDate)} (${dn >= 0 ? `day ${dn + 1}` : `in ${U.plural(-dn, 'day')}`})`], ['Period covered', before ? `Up to ${Y(t)}, before starting` : `${Y(from)} to ${Y(t)}`]] });
   secs.push({ h: 'Current medications', rows: s.meds.filter(m => m.active !== false).map(m => {
     if (m.kind !== 'injection') return [m.name, [m.strength, freqText(m).replace(/^./, c => c.toLowerCase()), m.perDose > 1 && `${m.perDose} per dose`].filter(Boolean).join(', ')];
     const { dose, interval } = doseOn(m), v = vol(m, dose), n = nextChange(m);
@@ -173,7 +163,7 @@ function buildSummary(k) {
   if (inj.length) {
     const { ok, n } = onSchedule(inj), pain = U.avg(inj.map(r => r.pain).filter(v => v != null));
     const re = {}; inj.forEach(r => (r.reactions || []).forEach(x => re[x] = (re[x] || 0) + 1));
-    secs.push({ h: 'Injections', rows: [['Logged', `${inj.length}, latest ${Y(inj.at(-1).date)}`], ['On schedule', n ? `${ok} of ${n} intervals` : '—'], ['Sites', [...new Set(inj.map(r => r.site).filter(Boolean))].join(', ') || '—'], ['Average pain', pain != null ? `${U.r1(pain)} / 5` : '—'], ['Reactions', Object.entries(re).map(([k, v]) => `${k} ×${v}`).join(', ') || 'None noted']] });
+    secs.push({ h: 'Injections', rows: [['Logged', `${inj.length}, latest ${Y(inj.at(-1).date)}`], ['On schedule', n ? `${ok} of ${n} intervals` : 'One so far'], ['Sites', [...new Set(inj.map(r => r.site).filter(Boolean))].join(', ') || 'Not noted'], ['Average pain', pain != null ? `${U.r1(pain)} of 5` : 'Not noted'], ['Reactions', Object.entries(re).map(([k, v]) => `${k} ×${v}`).join(', ') || 'None noted']] });
   }
   const pills = pillMeds().filter(m => m.slots.length).map(m => { const a = adherence(m, from, t); return a && [m.name, `${a.got} of ${a.due} doses logged (${a.pct}%)`]; }).filter(Boolean);
   if (pills.length) secs.push({ h: 'Pills', rows: pills });
@@ -220,9 +210,9 @@ export function vSummary() {
   S.ui.sumText = secs.map(x => `${x.h.toUpperCase()}\n${x.rows.map(([k, v]) => `- ${k}: ${v}`).join('\n')}`).join('\n\n');
   return `${top('Doctor summary', 'more')}
     <div class="wrap">
-      <div class="noprint stack" style="margin-top:8px">${F.sel('sumfrom', 'Covering', opts, k, 'data-sum')}
-        <div class="grid2"><button class="btn em" data-a="print">Print / save PDF</button><button class="btn soft" data-a="copysum">Copy as text</button></div></div>
-      <div class="sum" style="margin-top:12px">${secs.map(x => `<h3>${esc(x.h)}</h3><table>${x.rows.map(([k, v]) => `<tr><th style="width:38%">${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>`).join('')}
+      <div class="noprint stack" style="margin-top:12px">${F.sel('sumfrom', 'Covering', opts, k, 'data-sum')}
+        <div class="grid2"><button class="btn" data-a="print">Print or PDF</button><button class="btn soft" data-a="copysum">Copy as text</button></div></div>
+      <div class="sum">${secs.map(x => `<h2>${esc(x.h)}</h2><table>${x.rows.map(([k, v]) => `<tr><th scope="row">${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>`).join('')}
       <p class="xs mut" style="margin-top:16px">Self-reported in Bloom on ${U.fmt(t, { year: 1 })}.</p></div>
     </div>`;
 }
@@ -271,16 +261,16 @@ export function vReminders() {
   const box = (n, l) => `<label class="row"><input type="checkbox" class="cb" name="${n}" ${r[n] ? 'checked' : ''}> ${l}</label>`;
   return `${top('Reminders', 'more')}
     <div class="wrap stack" style="margin-top:8px">
-      <div class="card pk"><p>Web apps on iPhone can't send their own notifications without a server, so Bloom puts repeating reminders in your Calendar instead. They're ordinary Calendar alerts, so they work even when Bloom is closed.</p></div>
+      <p>Bloom puts repeating reminders in your iPhone Calendar. They alert you even when Bloom is closed.</p>
       <form id="remf" class="stack">
-        ${F.time('inj', 'Injection reminder time', r.inj)}
+        ${F.time('inj', 'Time on shot days', r.inj)}
         ${box('pills', 'Also remind me about pills')}
         <div class="grid2">${slots.map(sl => F.time('t_' + sl, `${sl} pills`, r[sl] || '09:00')).join('')}</div>
-        ${box('discreet', 'Discreet titles (just "Bloom")')}
+        ${box('discreet', 'Private titles (just "Bloom")')}
       </form>
-      <a id="icslink" class="btn em wide" href="#">Add to Calendar</a>
+      <a id="icslink" class="btn wide" href="#">Add to Calendar</a>
       <button class="btn soft wide" data-a="icsfile">Share as a file instead</button>
-      <p class="sm mut">Tap Add to Calendar, then "Add All". If your dose schedule changes, delete the old Bloom events in Calendar and add them again from here. Today in Bloom always shows when your next injection is due.</p>
+      <p class="sm mut">Tap Add to Calendar, then "Add All". If your schedule changes, delete the old Bloom events in Calendar and add them again from here.</p>
     </div>`;
 }
 export const icsFile = () => shareOrDownload(new File([ics()], 'bloom-reminders.ics', { type: 'text/calendar' }));
@@ -292,29 +282,22 @@ export function vSettings() {
     const e = await navigator.storage?.estimate?.().catch(() => null);
     const p = await navigator.storage?.persisted?.().catch(() => null);
     const el = $('#storeinfo');
-    if (el) el.textContent = `${S.recs.length} entries, ${L('photo').length} photos${e ? ` · about ${(e.usage / 1048576).toFixed(1)} MB used` : ''}${p ? ' · protected storage on' : ''}`;
+    if (el) el.textContent = `${S.recs.length} entries, ${L('photo').length} photos${e ? `, about ${(e.usage / 1048576).toFixed(1)} MB` : ''}${p ? '. iPhone is keeping this storage safe from cleanup.' : '.'}`;
   });
   return `${top('Settings', 'more')}
     <div class="wrap">
-    <section class="sec" style="margin-top:12px"><h2>You</h2>
+    <section class="sec"><h2>Backup</h2>
+      <p>${s.lastBackup ? `Last backup ${U.fmt(s.lastBackup, { year: 1 })}.` : 'No backup yet.'} Your journal lives only on this phone, so save a copy to iCloud Drive now and then. Photos are included.</p>
+      <button class="btn wide" style="margin-top:14px" data-a="backup">Create backup</button>
+      <label class="it chev" style="margin-top:12px"><span class="grow"><b>Restore from a backup</b></span><input type="file" accept=".json,application/json" id="restore" class="vh"></label>
+      <label class="it chev"><span class="grow"><b>Import a file</b><small>Adds entries without touching what's here</small></span><input type="file" accept=".json,application/json" id="importfile" class="vh"></label></section>
+    <section class="sec"><h2>Privacy</h2>${item('Passcode', s.pin ? 'On. Bloom locks when you leave it for 30 seconds.' : 'Off', { a: 'pin', go: s.pin ? 'Change' : 'Turn on' })}${s.pin ? '<button class="lnk" data-a="pinoff">Turn off passcode</button>' : ''}</section>
+    <section class="sec"><h2>What you track</h2>
+      ${[['scales', 'Mood and mind scales'], ['symptoms', 'Symptoms'], ['areas', 'Body changes'], ['measures', 'Measurements']].map(([k, l]) => item(l, `${s[k].length} items`, { a: 'cust', data: `data-f="${k}"`, cls: 'chev' })).join('')}</section>
+    <section class="sec"><h2>You</h2>
       <form id="setf" class="stack">${F.text('name', 'Name', s.name)}${F.date('start', 'Start date', s.startDate, 'required')}${F.sel('units', 'Units', [['imperial', 'Pounds and inches'], ['metric', 'Kilograms and centimetres']], s.units)}
-      <button class="btn wide">Save</button></form></section>
-    <section class="sec"><h2>Privacy</h2><div class="card"><div class="row sb"><div><b>Passcode lock</b><p class="sm mut">${s.pin ? 'On. Bloom locks when you leave it for 30 seconds.' : 'Off'}</p></div><button class="btn sm ${s.pin ? 'soft' : 'em'}" data-a="pin">${s.pin ? 'Change' : 'Turn on'}</button></div>${s.pin ? '<button class="lnk" data-a="pinoff" style="margin-top:6px">Turn off passcode</button>' : ''}</div></section>
-    <section class="sec"><h2>Check-in items</h2><div class="list">
-      <button class="chev" data-a="cust" data-f="scales"><div><b>Mood and mind scales</b><p class="xs mut">${s.scales.length} items</p></div></button>
-      <button class="chev" data-a="cust" data-f="symptoms"><div><b>Symptoms</b><p class="xs mut">${s.symptoms.length} items</p></div></button>
-      <button class="chev" data-a="cust" data-f="areas"><div><b>Body changes</b><p class="xs mut">${s.areas.length} items</p></div></button>
-      <button class="chev" data-a="cust" data-f="measures"><div><b>Measurements</b><p class="xs mut">${s.measures.length} items</p></div></button>
-    </div></section>
-    <section class="sec"><h2>Backup</h2><div class="card stack">
-      <p class="sm">Your journal lives only on this phone. A backup file holds everything, photos included. Save it to iCloud Drive or Files. If you ever switch phones, restore it there.</p>
-      <p class="sm b">${s.lastBackup ? `Last backup: ${U.fmt(s.lastBackup, { year: 1 })}` : 'No backup yet'}</p>
-      <button class="btn em wide" data-a="backup">Create backup</button>
-      <label class="btn soft wide">Restore from backup<input type="file" accept=".json,application/json" id="restore" hidden></label>
-      <label class="btn soft wide">Import entries<input type="file" accept=".json,application/json" id="importfile" hidden></label>
-      <p class="xs mut">Import adds entries from a file (for example lab results Claude prepared for you) without touching anything already here.</p>
-      <p class="xs mut" id="storeinfo"></p></div></section>
-    <section class="sec"><button class="btn danger wide" data-a="erase">Erase everything</button></section>
+      <button class="btn soft wide">Save</button></form></section>
+    <section class="sec"><button class="btn danger wide" data-a="erase">Erase everything</button><p class="xs mut" id="storeinfo" style="margin-top:14px"></p></section>
     </div>`;
 }
 const CUST = {
@@ -355,7 +338,7 @@ export async function backup() {
     return;
   }
   const st = $('#bstat'); if (!st) return;
-  st.innerHTML = `<p>Ready: ${S.recs.length} entries and ${U.plural(n, 'photo')} (${(file.size / 1048576).toFixed(1)} MB).</p><p class="sm mut" style="margin:8px 0 14px">Choose "Save to Files", then iCloud Drive, so it's safe even if something happens to this phone.</p><button type="button" class="btn em wide" id="bsave">Save backup file</button>`;
+  st.innerHTML = `<p>Ready: ${S.recs.length} entries and ${U.plural(n, 'photo')} (${(file.size / 1048576).toFixed(1)} MB).</p><p class="sm mut" style="margin:8px 0 14px">Choose "Save to Files", then iCloud Drive, so it's safe even if something happens to this phone.</p><button type="button" class="btn wide" id="bsave">Save backup file</button>`;
   $('#bsave').onclick = async () => {
     try {
       if (await shareOrDownload(file) === false) return;
@@ -479,25 +462,25 @@ export function vSetup() {
       } catch (e) { saveFailed(e); }
     };
   });
-  return `<section class="hero"><div class="wrap"><p class="kick">Welcome to</p><div class="big" style="font-size:clamp(80px,26vw,130px)">Bloom</div>
-    <p class="sub">A private place for your doses, your changes, and the days in between. Everything stays on this phone.</p></div></section>
-    <div class="wrap"><label class="btn soft wide" style="margin-top:20px">I have a Bloom backup to restore<input type="file" accept=".json,application/json" id="restore" hidden></label>
-      <form id="setupf" class="stack" style="margin-top:20px" novalidate>
+  return `<header class="hero"><div class="wrap"><span class="hi">Welcome to</span><h1>Bloom</h1><p>A private place for your doses, your changes and the days in between.</p><div class="flower">${flower(7, 7, '')}</div></div></header>
+    <div class="wrap"><p style="margin-top:20px">Everything stays on this phone. A few details to set up, and you can change them all later.</p>
+      <label class="lnk row" style="margin-top:4px">I have a backup to restore<input type="file" accept=".json,application/json" id="restore" class="vh"></label>
+      <form id="setupf" class="stack" style="margin-top:12px" novalidate>
       ${F.text('name', 'What should Bloom call you? (optional)', s.name)}
       ${F.date('start', 'Start date (your first dose)', s.startDate, 'required')}
-      <div class="formsec"><h3>Your injection</h3>
+      <div class="formsec"><h2>Your injection</h2>
         ${F.text('iname', 'Medication', inj.name, 'list="injlist" required placeholder="e.g. Estradiol valerate"')}<datalist id="injlist">${INJ_NAMES.map(n => `<option value="${n}">`).join('')}</datalist>
         <div class="grid2">${F.num('conc', 'Strength (mg/mL)', inj.conc, 'required placeholder="on the vial"')}${F.num('dose', 'Dose (mg)', inj.dose, 'required')}</div>
         ${F.num('interval', 'Every how many days?', inj.interval, 'required min="1" inputmode="numeric"')}
         <p class="hint">The vial label says the strength, like "20 mg/mL" or "40 mg/mL". Bloom uses it to work out how many mL to draw. You can change your dose later and Bloom keeps the history.</p>
       </div>
-      <div class="formsec"><h3>Pills</h3>
+      <div class="formsec"><h2>Pills</h2>
         ${pills.map((m, i) => `<div class="card stack"><label class="row"><input type="checkbox" name="pa${i}" checked class="cb"> <b>Track this one</b></label>
           <div class="grid2">${F.text('pn' + i, 'Name', m.name)}${F.text('ps' + i, 'Strength', m.strength)}</div>${F.sel('pf' + i, 'How often', FREQ.filter(f => f[0] !== 7), m.slots.length)}</div>`).join('')}
         <p class="hint">You can add more medications, pill counts and refills later under More.</p>
       </div>
-      <div class="formsec"><h3>Units</h3>${F.sel('units', 'For weight and measurements', [['imperial', 'Pounds and inches'], ['metric', 'Kilograms and centimetres']], s.units)}</div>
-      <button class="btn em wide" style="margin-top:24px">Start my journal</button>
+      <div class="formsec"><h2>Units</h2>${F.sel('units', 'For weight and measurements', [['imperial', 'Pounds and inches'], ['metric', 'Kilograms and centimetres']], s.units)}</div>
+      <button class="btn wide" style="margin-top:24px">Start my journal</button>
       <p class="xs mut" style="text-align:center;padding-bottom:20px">Bloom is a personal journal, not medical advice. Your prescriber sets your doses.</p>
     </form></div>`;
 }
@@ -620,12 +603,11 @@ export function vHealth() {
   const step = (n, h, p) => `<li style="margin-top:14px"><b>${h}</b>${p ? `<p class="sm" style="margin-top:4px">${p}</p>` : ''}</li>`;
   return `${top('Apple Health', 'more')}
     <div class="wrap stack" style="margin-top:8px">
-      <div class="card pk"><p>iPhone only lets App Store apps read Health directly, so Bloom uses a shortcut as a bridge. The shortcut copies your recent readings and Bloom pastes them in. Nothing goes anywhere else.</p></div>
-      <div class="card"><div class="row sb"><div><h3>${s.healthSync ? `Last synced ${U.rel(s.healthSync)}` : 'Not synced yet'}</h3><p class="sm mut">${hl.length ? `${U.plural(hl.length, 'day')} of readings in Bloom` : 'Weight, blood pressure, resting heart rate, body fat, sleep'}</p></div></div>
-        <button class="btn em wide" style="margin-top:14px" data-a="hrun">1 · Get my Health data</button>
-        <button class="btn pk wide" style="margin-top:10px" data-a="hpaste">2 · Paste it into Bloom</button>
-        <p class="xs mut" style="margin-top:10px">Step 1 opens Shortcuts. When it's done, tap "◀ Bloom" at the top left of the screen to come back, then tap the Paste button or the reminder that pops up.</p></div>
-      <details ${first ? 'open' : ''} class="card"><summary class="b">One-time setup: build the shortcut (about 5 minutes)</summary>
+      <p>${s.healthSync ? `Last synced <b>${U.rel(s.healthSync)}</b>, with ${U.plural(hl.length, 'day')} of readings in Bloom.` : 'Bring in your weight, blood pressure, resting heart rate, body fat and sleep.'}</p>
+      <button class="btn wide" data-a="hrun">1. Get my Health data</button>
+      <button class="btn soft wide" data-a="hpaste">2. Paste it into Bloom</button>
+      <p class="sm mut">Step 1 opens Shortcuts. When it's done, tap "◀ Bloom" at the top left to come back, then paste. iPhone only lets App Store apps read Health directly, so a shortcut copies the readings for you. Nothing goes anywhere else.</p>
+      <details ${first ? 'open' : ''} class="card"><summary class="lnk">One-time setup: build the shortcut</summary>
         <ol style="padding-left:20px;margin:6px 0 0">
           ${step(1, 'Open Shortcuts, tap +, and name the shortcut exactly:', `<b>${SHORTCUT}</b> (tap the name at the top to rename it).`)}
           ${step(2, 'Add six "Find Health Samples" actions, one for each of:', '<b>Weight</b>, <b>Blood Pressure Systolic</b>, <b>Blood Pressure Diastolic</b>, <b>Resting Heart Rate</b>, <b>Body Fat Percentage</b>, <b>Sleep Analysis</b>.<br>In each, tap <b>Add Filter</b> and set <b>Start Date · is in the last · 14 days</b>. Skip any type you don\'t track.')}

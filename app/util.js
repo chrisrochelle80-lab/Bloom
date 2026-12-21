@@ -49,6 +49,9 @@ export const rel = s => {
   return n > 0 ? `in ${n} days` : `${-n} days ago`;
 };
 
+// "Day 12", or "3 days before" for anything ahead of the start date.
+export const dayLabel = (start, d) => { const n = diff(start, d); return n >= 0 ? `Day ${n + 1}` : `${plural(-n, 'day')} before`; };
+
 export const num = v => { if (v === '' || v == null) return null; const n = parseFloat(v); return isNaN(n) ? null : n; };
 export const r2 = n => Math.round(n * 100) / 100;
 export const r3 = n => Math.round(n * 1000) / 1000;

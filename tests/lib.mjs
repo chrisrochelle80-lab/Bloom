@@ -35,7 +35,7 @@ export async function open(b, url, o = {}) {
   const p = await c.newPage(); p.errs = [];
   p.on('pageerror', e => p.errs.push(e.message)); p.on('console', m => m.type() === 'error' && p.errs.push(m.text()));
   if (o.clock) { await p.clock.install({ time: new Date(o.clock) }); }
-  await p.goto(url); await p.waitForSelector('#setupf, .hero .big, #view h1');
+  await p.goto(url); await p.waitForSelector('#setupf, .hero h1, #view h1');
   return p;
 }
 export async function setup(p, o = {}) {

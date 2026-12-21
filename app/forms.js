@@ -2,7 +2,7 @@
 import { DB } from './db.js';
 import * as U from './util.js';
 import {
-  S, L, F, find, med, injMeds, commit, put, saveSet, sheet, toast, rerender, vol, strength, suggestSite, activeVial, expired,
+  S, L, F, ICON, word, siteName, cap, find, med, injMeds, commit, put, saveSet, sheet, toast, rerender, vol, strength, suggestSite, activeVial, expired,
   doseOn, nextChange, reschedule, ALL_SITES, LEVELS, POSES, poseName, FREQ, SLOTS, WD, weekly, freqKey, wu, lu, hasSpiro, blobUrl, photoFile, shareOrDownload, closeSheet
 } from './core.js';
 const { $, $$, esc } = U;
@@ -53,13 +53,13 @@ export function injForm(rec, medId) {
     <div class="grid2">${F.date('date', 'Date', rec.date, `required max="${today()}"`)}${F.time('time', 'Time', rec.time)}</div>
     <div class="grid2">${F.num('dose', 'Dose (mg)', rec.doseMg, 'required min="0" id="fdose"')}<label class="f"><span>Draw</span><input id="fvol" readonly tabindex="-1" value=""></label></div>
     <p class="hint" id="fcalc" aria-live="polite"></p>
-    <fieldset><legend>Injection site</legend><div class="chips">${sites.map(s => F.chip('site', s, s === rec.site, 'radio')).join('')}</div>
-      <p class="hint">Suggested: <b>${esc(suggest)}</b>, the one you used longest ago.${Object.keys(lastUse).length ? ' Last used: ' + Object.entries(lastUse).slice(0, 4).map(([s, d]) => `${esc(s)} ${U.fmt(d)}`).join(', ') : ''}</p></fieldset>
+    <fieldset><legend>Injection site</legend><div class="chips">${sites.map(s => F.chip('site', s, s === rec.site, 'radio', cap(siteName(s)))).join('')}</div>
+      <p class="hint">Bloom suggests the <b>${esc(siteName(suggest))}</b>, ${lastUse[suggest] ? `last used ${U.fmt(lastUse[suggest])}` : 'not used yet'}.</p></fieldset>
     ${vs.length ? F.sel('vial', 'Drawn from vial', [['', 'Not tracked'], ...vs.map(v => [v.id, vialName(m, v)])], rec.vialId) : `<p class="hint">Tip: add your vial under More › Medications and Bloom will count how many doses are left.</p>`}
     ${F.scale('pain', 'How much did it hurt?', rec.pain, 'Not at all', 'A lot')}
     <fieldset><legend>Afterwards</legend><div class="chips">${['Bruise', 'Bleeding', 'Lump', 'Itchy', 'Sore next day', 'Hit a nerve'].map(x => F.chip('react', x, rec.reactions?.includes(x))).join('')}</div></fieldset>
     ${F.area('notes', 'Notes', rec.notes, 'placeholder="How did it go?"')}`;
-  sheet(isNew ? 'Log injection' : 'Injection', body, async fd => {
+  sheet(isNew ? 'Log a shot' : 'Shot', body, async fd => {
     const mm = med(fd.get('med') || m.id);
     const nr = {
       ...rec, medId: mm.id, date: fd.get('date'), time: fd.get('time'), doseMg: U.num(fd.get('dose')),
@@ -70,13 +70,14 @@ export function injForm(rec, medId) {
     nr.volMl = vol(mm, nr.doseMg, find(nr.vialId));
     if (isNew) nr.sup = S.set.supplies.filter(s => s.count != null).map(s => s.id);
     await commit(() => injChange([nr], [], isNew ? [[nr, 1]] : [[rec, -1], [nr, 1]]));
+    if (isNew && nr.date === today()) S.ui.bloomed = true; // open the first petal of the new cycle
     rerender();
-    toast(isNew ? `Injection logged${nr.site ? ` · ${nr.site}` : ''}` : 'Saved');
+    toast(isNew ? `Shot logged${nr.site ? `, ${siteName(nr.site)}` : ''}` : 'Saved');
   }, {
     del: isNew ? null : async () => {
       await commit(() => injChange([], [rec.id], [[rec, -1]]));
       rerender();
-      toast('Injection deleted', 'Undo', async () => { const r = { ...rec }; await commit(() => injChange([r], [], [[r, 1]])); rerender(); });
+      toast('Shot deleted', 'Undo', async () => { const r = { ...rec }; await commit(() => injChange([r], [], [[r, 1]])); rerender(); });
     },
     init: f => {
       const upd = () => {
@@ -131,32 +132,41 @@ export function checkinForm(rec) {
   const isNew = !rec && !L('checkin').find(r => r.date === t);
   rec = rec || L('checkin').find(r => r.date === t) || { type: 'checkin', date: t, scales: {}, symptoms: [] };
   const syms = [...new Set([...s.symptoms, ...(rec.symptoms || [])])];
-  const body = `
-    ${F.date('date', 'Date', rec.date, `required max="${today()}"`)}
-    <div class="formsec"><h3>Mind and mood</h3><p class="hint">Tap a number. Tap it again to clear. Skip anything that doesn't fit today.</p>
-      ${s.scales.map(x => F.scale('s_' + x.k, x.l, rec.scales?.[x.k], x.lo, x.hi)).join('')}</div>
-    <div class="formsec"><h3>Body today</h3>
-      <fieldset><legend>Anything you noticed?</legend><div class="chips">${syms.map(y => F.chip('sym', y, rec.symptoms?.includes(y))).join('')}</div></fieldset>
-      ${F.text('symx', 'Something else (comma separated)', '', 'placeholder="e.g. vivid dreams"')}
-      <div class="grid3">${F.num('weight', `Weight (${wu()})`, rec.weight)}${F.num('sys', 'BP top', rec.sys, 'inputmode="numeric"')}${F.num('dia', 'BP bottom', rec.dia, 'inputmode="numeric"')}</div>
-      ${hasSpiro() ? '<p class="hint">Spironolactone can lower blood pressure, so a reading now and then is useful. Leave blank if you didn\'t take one.</p>' : ''}</div>
-    <div class="formsec"><h3>In your words</h3>
-      ${F.text('win', 'A good moment, a win, a bit of euphoria', rec.win)}
-      ${F.area('note', 'Journal', rec.note, 'placeholder="Anything on your mind…"')}</div>`;
-  sheet('Daily check-in', body, async fd => {
+  // Six scales up front and the rest one tap away, or all together if you use them.
+  const six = s.scales.slice(0, 6), rest = s.scales.slice(6), last = L('checkin').find(r => r.id !== rec.id);
+  const used = (r, l) => l.some(x => r?.scales?.[x.k] != null), names = l => cap(l.map(x => x.l.toLowerCase()).join(', '));
+  const more = (open, title, sub, id, html) => `<details ${open ? 'open' : ''}><summary class="it"><span class="grow"><b>${title}</b><small ${id ? `id="${id}"` : ''}>${sub}</small></span><span class="go">Show</span></summary>${html}</details>`;
+  const body = `<div>${six.map(x => F.dots(x, rec.scales?.[x.k])).join('')}
+    ${rest.length ? (used(rec, rest) || used(last, rest) ? '' : `<details><summary class="it"><span class="grow"><b>${rest.length} more</b><small>${esc(names(rest))}</small></span><span class="go">Show</span></summary>`) + rest.map(x => F.dots(x, rec.scales?.[x.k])).join('') + (used(rec, rest) || used(last, rest) ? '' : '</details>') : ''}
+    ${more(false, 'Anything in your body?', rec.symptoms?.length ? esc(rec.symptoms.join(', ')) : 'Symptoms and changes you noticed', 'symsum', `<div class="chips" style="padding:4px 0 14px">${syms.map(y => F.chip('sym', y, rec.symptoms?.includes(y))).join('')}</div>${F.text('symx', 'Something else (separate with commas)', '', 'placeholder="vivid dreams"')}<div style="height:16px"></div>`)}
+    ${more(rec.weight != null || rec.sys != null, 'Weight and blood pressure', 'Only if you measured today', '', `<div class="grid3" style="padding-bottom:6px">${F.num('weight', `Weight (${wu()})`, rec.weight, 'min="0"')}${F.num('sys', 'BP top', rec.sys, 'inputmode="numeric" min="0"')}${F.num('dia', 'BP bottom', rec.dia, 'inputmode="numeric" min="0"')}</div>${hasSpiro() ? '<p class="hint">Spironolactone can lower blood pressure, so a reading now and then is useful.</p>' : ''}<div style="height:16px"></div>`)}
+    <div style="border-top:1px solid var(--line);padding-top:18px" class="stack">${F.text('win', 'A good moment', rec.win, 'placeholder="A win, a laugh, a bit of euphoria"')}
+      ${F.area('note', 'Anything on your mind', rec.note)}</div></div>`;
+  sheet(rec.date === t ? 'How was today?' : `How was ${U.fmt(rec.date)}?`, body, async fd => {
     const date = fd.get('date');
     const other = L('checkin').find(r => r.date === date && r.id !== rec.id);
     const extra = fd.get('symx').split(',').map(x => x.trim()).filter(Boolean);
     const nr = {
       ...rec, id: other?.id || rec.id, date,
-      scales: Object.fromEntries(s.scales.map(x => [x.k, U.num(fd.get('s_' + x.k))]).filter(([, v]) => v != null)),
-      symptoms: [...fd.getAll('sym'), ...extra], weight: U.num(fd.get('weight')), sys: U.num(fd.get('sys')), dia: U.num(fd.get('dia')),
+      scales: { ...rec.scales, ...Object.fromEntries(s.scales.map(x => [x.k, U.num(fd.get('s_' + x.k))])) },
+      symptoms: [...new Set([...fd.getAll('sym'), ...extra])], weight: U.num(fd.get('weight')), sys: U.num(fd.get('sys')), dia: U.num(fd.get('dia')),
       win: fd.get('win').trim(), note: fd.get('note').trim()
     };
+    for (const k of Object.keys(nr.scales)) if (nr.scales[k] == null) delete nr.scales[k];
     // Moving an entry onto a day that already has one replaces that day's entry.
     await commit({ put: [nr], del: other && rec.id && rec.id !== other.id ? [rec.id] : [] }); rerender();
-    toast(isNew ? 'Check-in saved. Nice work showing up for yourself.' : 'Saved', null, null, 3000);
-  }, { del: rec.id ? deleter(rec, 'Check-in') : null });
+    toast('Check-in saved');
+  }, {
+    big: true, tall: true, saveLabel: 'Save check-in', del: rec.id ? deleter(rec, 'Check-in') : null,
+    right: `<label class="when"><input type="date" name="date" value="${rec.date}" max="${t}" required aria-label="Date"></label>`,
+    init: f => {
+      f.addEventListener('click', () => setTimeout(() => { // the word under each scale follows your choice
+        for (const q of $$('.q5', f)) { const v = $('input:checked', q)?.value; $('small', q).textContent = v ? word(s.scales.find(x => x.k === q.dataset.k), +v) : 'Tap to rate'; }
+        const y = $$('[name=sym]:checked', f).map(i => i.value); $('#symsum', f).textContent = y.length ? y.join(', ') : 'Symptoms and changes you noticed';
+      }));
+      f.date.addEventListener('change', () => { $('h1', f).textContent = f.date.value === today() ? 'How was today?' : `How was ${U.fmt(f.date.value)}?`; });
+    }
+  });
 }
 
 // ---------- weekly body check ----------
@@ -171,7 +181,7 @@ export function weeklyForm(rec) {
       <div class="grid2">${ms.map(m => F.num('m_' + m.k, m.l, rec.meas?.[m.k], prev?.meas?.[m.k] != null ? `placeholder="${U.r1(prev.meas[m.k])}"` : '')).join('')}</div></div>
     <div class="formsec"><h3>Changes you've noticed so far</h3><p class="hint">Compared with before you started. ${prev && isNew ? 'Carried over from last week, so adjust what has moved.' : ''}</p>
       ${s.areas.map(a => `<div class="area">${F.scale('a_' + a.k, a.l, rec.areas?.[a.k]?.lvl, '', '', LEVELS.map((l, i) => [i, l]))}
-        <input name="n_${a.k}" class="f" style="margin-top:8px;width:100%;min-height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);padding:8px 12px;font-size:16px" placeholder="Note (optional)" value="${esc(rec.areas?.[a.k]?.note || '')}"></div>`).join('')}</div>
+        <input name="n_${a.k}" class="f" style="margin-top:10px" aria-label="Note about ${esc(a.l.toLowerCase())}" placeholder="Note (optional)" value="${esc(rec.areas?.[a.k]?.note || '')}"></div>`).join('')}</div>
     <div class="formsec"><h3>Reflection</h3>${F.area('note', 'How did this week feel, in your body and in your head?', rec.note)}</div>`;
   sheet('Weekly body check', body, async fd => {
     const nr = {
@@ -248,7 +258,7 @@ export function medForm(m) {
       <div class="grid2" style="margin-top:14px">${F.num('interval', 'Every (days)', now.interval || 7, 'min="1"')}${F.date('eff', isNew ? 'First dose on' : 'Dose change starts', today())}</div>
       ${next ? `<p class="hint"><b>Changing to ${next.dose} mg every ${next.interval} days on ${U.fmt(next.date)}.</b> Edit or delete that from the Journal.</p>` : ''}
       <p class="hint">If you change the dose or schedule, Bloom uses it from the date you pick and keeps the history for your charts.</p>
-      <fieldset style="margin-top:14px"><legend>Sites you rotate through</legend><div class="chips">${ALL_SITES.map(s => F.chip('sites', s, m.sites?.includes(s))).join('')}</div></fieldset>
+      <fieldset style="margin-top:14px"><legend>Sites you rotate through</legend><div class="chips">${ALL_SITES.map(s => F.chip('sites', s, m.sites?.includes(s), 'checkbox', cap(siteName(s)))).join('')}</div></fieldset>
     </div>
     <div data-k="pill" ${inj ? 'hidden' : ''}>
       <div class="grid2">${F.text('strength', 'Strength', m.strength, 'placeholder="50 mg"')}${F.sel('freq', 'How often', FREQ, freqKey(m))}</div>
@@ -342,7 +352,7 @@ export function supplyForm(s) {
   const isNew = !s;
   s = s ? { ...s } : { id: U.uid(), name: '', count: null, perInj: 1 };
   sheet(isNew ? 'Add supply' : s.name, `${F.text('name', 'Name', s.name, 'required')}
-    <div class="grid2">${F.num('count', 'How many on hand', s.count)}${F.num('perInj', 'Used per injection', s.perInj)}</div>
+    <div class="grid2">${F.num('count', 'How many on hand', s.count)}${F.num('perInj', 'Used per shot', s.perInj)}</div>
     <p class="hint">Leave "on hand" empty to stop counting this one.</p>`, async fd => {
     const ns = { ...s, name: fd.get('name').trim(), count: U.num(fd.get('count')), perInj: U.num(fd.get('perInj')) ?? 1 };
     await saveSet(d => { const i = d.supplies.findIndex(x => x.id === s.id); if (i >= 0) d.supplies[i] = ns; else d.supplies.push(ns); }); rerender();
@@ -375,12 +385,12 @@ export function shootForm(onlyPose) {
   const lastOf = k => L('photo').find(p => p.pose === k);
   const poses = onlyPose ? POSES.filter(p => p.k === onlyPose) : POSES;
   const body = `${F.date('date', 'Date', today(), `required max="${today()}"`)}
-    <div class="card pk sm"><b>For photos you can compare:</b> same spot, same light, same distance, similar clothes. Your last photo of each pose is on the left to line up with. Take as many or as few as you like.</div>
+    <p class="note sm">Same spot, same light, same distance, similar clothes. Your last photo of each pose is on the left to line up with. Take as many or as few as you like.</p>
     <div>${poses.map(p => {
       const last = lastOf(p.k);
       return `<div class="pose"><div class="ref">${last ? `<img src="${last.thumb}" alt="Last ${esc(p.l)} photo">` : 'No photo yet'}</div>
         <div><b>${esc(p.l)}</b><p class="xs mut">${esc(p.tip)}</p>${last ? `<p class="xs mut">Last: ${U.fmt(last.date)}</p>` : ''}</div>
-        <label class="btn sm soft" data-slot="${p.k}" style="width:72px;height:96px;padding:0;overflow:hidden;position:relative">Take<input type="file" accept="image/*" data-pose="${p.k}" style="position:absolute;inset:0;opacity:0"></label></div>`;
+        <label class="btn soft take" data-slot="${p.k}">Take<input type="file" accept="image/*" data-pose="${p.k}" aria-label="Take ${esc(p.l.toLowerCase())} photo"></label></div>`;
     }).join('')}</div>
     ${F.text('note', 'Note (optional)', '', 'placeholder="How you felt, what you were wearing…"')}`;
   sheet('New photos', body, async fd => {
@@ -417,9 +427,9 @@ export function shootForm(onlyPose) {
 export function photoView(p) {
   const same = L('photo').filter(x => x.pose === p.pose);
   const body = `<img class="full" id="pfull" src="${p.thumb}" alt="${esc(poseName(p.pose))} photo">
-    <div class="row sb"><div><b>${esc(poseName(p.pose))}</b><p class="sm mut">${U.fmt(p.date, { wd: 1 })} · Day ${U.diff(S.set.startDate, p.date) + 1}</p></div></div>
+    <div class="row sb"><div><b>${esc(poseName(p.pose))}</b><p class="sm mut">${U.fmt(p.date, { wd: 1 })}, ${U.dayLabel(S.set.startDate, p.date).toLowerCase()}</p></div></div>
     ${F.text('note', 'Note', p.note)}
-    <div class="grid2"><button type="button" class="btn pk" id="psave">Save to Photos</button>${same.length > 1 ? `<a class="btn soft" href="#compare" id="pcmp">Compare</a>` : '<span></span>'}</div>`;
+    <div class="grid2"><button type="button" class="btn soft" id="psave">Save to Photos</button>${same.length > 1 ? `<a class="btn soft" href="#compare" id="pcmp">Compare</a>` : '<span></span>'}</div>`;
   sheet('Photo', body, async fd => { await put({ ...p, note: fd.get('note').trim() }); rerender(); }, {
     del: async () => {
       const b = await DB.get('blobs', p.id);
@@ -437,13 +447,8 @@ export function photoView(p) {
 
 // ---------- quick add ----------
 export function quickAdd() {
-  const items = [
-    ['inj', 'Injection', 'Dose, site, how it went'], ['checkin', 'Daily check-in', 'Mood, body, journal'],
-    ['weekly', 'Body check', 'Measurements and changes'], ['shoot', 'Photos', 'Guided progress photos'],
-    ['lab', 'Lab results', 'Hormone levels and more'], ['appt', 'Appointment', 'Upcoming or past visit'],
-    ['question', 'Question for provider', 'Bring it to your next visit'], ['first', 'A first', 'A moment worth keeping']
-  ];
-  sheet('Add', `<div class="list">${items.map(([a, t, d]) => `<button type="button" class="chev" data-q="${a}"><div><b>${t}</b><p class="xs mut">${d}</p></div></button>`).join('')}</div>`, null, {
+  const items = [['inj', 'Shot', 'injection'], ['checkin', 'Check-in', 'checkin'], ['weekly', 'Body check', 'weekly'], ['shoot', 'Photos', 'photo'], ['lab', 'Lab results', 'lab'], ['appt', 'Appointment', 'appt'], ['question', 'Question for your provider', 'question'], ['first', 'A first worth keeping', 'first']];
+  sheet('Add', `<div>${items.map(([a, t, ic]) => `<button type="button" class="it chev" data-q="${a}"><span class="ic ${a === 'inj' ? 'cyc' : ''}">${ICON[ic]}</span><span class="grow"><b>${t}</b></span></button>`).join('')}</div>`, null, {
     init: f => f.addEventListener('click', e => {
       const b = e.target.closest('[data-q]'); if (!b) return;
       closeSheet();

@@ -23,6 +23,36 @@ export const POSES = [
 ];
 export const poseName = k => POSES.find(p => p.k === k)?.l || 'Photo';
 
+// Words for each step of the built-in scales. A scale you've renamed falls back to its two end words.
+export const WORDS = {
+  mood: ['Low', 'A bit low', 'Okay', 'Good', 'Great'], energy: ['Drained', 'Tired', 'Steady', 'Good', 'Energized'], anxiety: ['Calm', 'A little', 'Some', 'A lot', 'Very anxious'],
+  sleep: ['Poor', 'Light', 'Okay', 'Good', 'Restful'], dysphoria: ['None', 'A little', 'Some', 'A lot', 'Intense'], euphoria: ['None', 'A little', 'Some', 'A lot', 'Glowing'],
+  body: ['Not at all', 'A little', 'Somewhat', 'Mostly', 'Completely'], libido: ['None', 'Low', 'Some', 'Fairly high', 'High'], focus: ['Foggy', 'Patchy', 'Okay', 'Clear', 'Sharp'],
+  sensitivity: ['Muted', 'A little', 'Some', 'Tender', 'Very tender'], irritability: ['Patient', 'A little short', 'On edge', 'Irritable', 'Short-fused']
+};
+export const word = (x, v) => { const w = WORDS[x.k]; return w && w[0] === x.lo && w[4] === x.hi ? w[v - 1] : v <= 1 && x.lo ? x.lo : v >= 5 && x.hi ? x.hi : `${v} of 5`; };
+export const siteName = s => (s || '').replace(/^L /, 'left ').replace(/^R /, 'right ');
+export const cap = s => String(s ?? '').replace(/^./, c => c.toUpperCase());
+
+const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+export const ICON = {
+  tick: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  injection: svg('<path d="M17.5 2.5l4 4M19.5 4.5L16 8M13 5l6 6M14.8 6.8L6.5 15v2.5H9l8.2-8.3M6.5 17.5L2.5 21.5M11.5 10l2 2M9 12.5l2 2"/>'),
+  checkin: svg('<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1.8 2.2 5.2 2.2 7 0M9 9.5v.6M15 9.5v.6"/>'),
+  weekly: svg('<rect x="2" y="8" width="20" height="8.5" rx="2"/><path d="M6 8v3M10 8v4.5M14 8v3M18 8v4.5"/>'),
+  lab: svg('<path d="M9 3h6M10 3v6.5L5 18.2A2 2 0 0 0 6.7 21h10.6a2 2 0 0 0 1.7-2.8L14 9.5V3M7.7 14.5h8.6"/>'),
+  appt: svg('<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 2.5V6.5M16 2.5V6.5"/>'),
+  first: svg('<path d="M12 3.5l2.5 5.3 5.8.7-4.3 4 1.1 5.7L12 16.4l-5.1 2.8L8 13.5l-4.3-4 5.8-.7z"/>'),
+  regimen: svg('<path d="M4 7.5h9M18 7.5h2M4 16.5h2M11 16.5h9"/><circle cx="15.5" cy="7.5" r="2.5"/><circle cx="8.5" cy="16.5" r="2.5"/>'),
+  question: svg('<path d="M4 5.5h16v11h-8.5L7 20.5v-4H4z"/><path d="M10.2 9.4a1.9 1.9 0 1 1 2.5 1.9c-.5.2-.7.5-.7 1M12 14v.1"/>'),
+  photo: svg('<rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M9 6l1.5-2h3L15 6"/>')
+};
+// One row in a list. go: words on the right; tick: true or false for a check circle.
+export function item(title, sub, o = {}) {
+  const tag = o.href ? 'a' : 'button', on = o.tick === true;
+  return `<${tag} class="it ${on ? 'done' : ''} ${o.cls || ''}" ${o.href ? `href="${o.href}"` : `type="button" data-a="${o.a}"`} ${o.data || ''} ${o.tick != null && o.pressed !== false ? `aria-pressed="${on}"` : ''}>${o.pre || ''}<span class="grow"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${o.go ? `<span class="go">${o.go}</span>` : ''}${o.tick != null ? `<span class="ck">${ICON.tick}</span>` : ''}</${tag}>`;
+}
+
 export const DEF = () => ({
   id: 'settings', type: 'settings', setup: false, name: '', startDate: U.today(), units: 'imperial',
   pin: null, lastBackup: null, remind: { inj: '19:00', Morning: '08:00', Midday: '13:00', Evening: '20:00', Daily: '09:00' },
@@ -249,20 +279,27 @@ export const F = {
     const [val, lab] = Array.isArray(o) ? o : [o, o];
     return `<option value="${esc(val)}" ${String(val) === String(v ?? '') ? 'selected' : ''}>${esc(lab)}</option>`;
   }).join('')}</select></label>`,
+  // 1 to 5, as circles that grow. Tap the chosen one again to clear it.
+  dots: (x, v) => `<fieldset class="q5 scale" data-k="${x.k}"><legend>${esc(x.l)}<small>${v ? esc(word(x, v)) : 'Tap to rate'}</small></legend><div class="dots">${[1, 2, 3, 4, 5].map(i =>
+    `<label><input type="radio" name="s_${x.k}" value="${i}" aria-label="${i}, ${esc(word(x, i))}" ${v === i ? 'checked data-was="1"' : ''}><i style="--s:${15 + i * 3.4}px"></i></label>`).join('')}</div></fieldset>`,
   // tap-to-pick scale; tap the chosen value again to clear it
   scale: (n, l, v, lo, hi, opts) => {
     opts ||= [1, 2, 3, 4, 5].map(i => [i, i]);
     return `<fieldset class="scale ${opts.length === 4 ? 'four' : ''}"><legend>${esc(l)}</legend><div class="opts">${opts.map(([val, lab]) =>
       `<label><input type="radio" name="${n}" value="${val}" ${v != null && String(v) === String(val) ? 'checked data-was="1"' : ''}><span>${esc(lab)}</span></label>`).join('')}</div>${lo || hi ? `<div class="ends"><span>${esc(lo)}</span><span>${esc(hi)}</span></div>` : ''}</fieldset>`;
   },
-  chip: (n, val, on, type = 'checkbox') => `<label class="chip"><input type="${type}" name="${n}" value="${esc(val)}" ${on ? 'checked' : ''}>${esc(val)}</label>`
+  chip: (n, val, on, type = 'checkbox', label = val) => `<label class="chip"><input type="${type}" name="${n}" value="${esc(val)}" ${on ? 'checked' : ''}>${esc(label)}</label>`
 };
 
 // Bottom sheet. onSave(formData, form) -> false keeps it open.
 export function sheet(title, body, onSave, o = {}) {
   const d = $('#sheet');
   document.body.append($('#toast'));
-  d.innerHTML = `<form class="sh" novalidate><header><button type="button" class="lnk" data-x>${onSave ? 'Cancel' : 'Close'}</button><h2>${esc(title)}</h2>${onSave ? `<button class="lnk" type="submit"><b>${o.saveLabel || 'Save'}</b></button>` : '<span></span>'}</header><div class="shb">${body}${o.del ? `<button type="button" class="btn danger wide" data-del style="margin-top:28px">${o.delLabel || 'Delete'}</button>` : ''}</div></form>`;
+  d.className = o.tall ? 'tall' : '';
+  d.setAttribute('aria-label', title);
+  d.innerHTML = `<form class="sh" novalidate><header><button type="button" class="lnk" data-x>${onSave ? 'Cancel' : 'Close'}</button>${o.big ? '<span></span>' : `<h2>${esc(title)}</h2>`}<span>${o.right || ''}</span></header>
+    <div class="shb">${o.big ? `<h1>${esc(title)}</h1>` : ''}${body}${o.del ? `<button type="button" class="btn danger wide" data-del style="margin-top:32px">${o.delLabel || 'Delete'}</button>` : ''}</div>
+    ${onSave ? `<footer class="shf"><button class="btn wide" type="submit">${o.saveLabel || 'Save'}</button></footer>` : ''}</form>`;
   const f = d.querySelector('form');
   let busy = false;
   const act = async fn => { // one tap at a time; on failure the form stays open with everything in it
@@ -291,12 +328,17 @@ export function sheet(title, body, onSave, o = {}) {
   o.init?.(f, d);
   return f;
 }
+// Keep the Save button above the iPhone keyboard.
+if (self.visualViewport) {
+  const fit = () => document.documentElement.style.setProperty('--kb', visualViewport.scale > 1.01 ? '0px' : Math.max(0, Math.round(innerHeight - visualViewport.height - visualViewport.offsetTop)) + 'px');
+  visualViewport.addEventListener('resize', fit); visualViewport.addEventListener('scroll', fit);
+}
 export const initSheet = onClose => $('#sheet').addEventListener('close', () => { placeToast(); onClose(); });
 export const closeSheet = () => $('#sheet').open && $('#sheet').close();
 
 export function top(title, back, right = '') {
   const names = { more: 'More', photos: 'Photos', today: 'Today' };
-  return `<header class="top"><div class="wrap"><div>${back ? `<a class="back" href="#${back}">‹ ${names[back] || 'Back'}</a>` : ''}<h1>${title}</h1></div>${right}</div></header>`;
+  return `<header class="top ${back ? 'sub' : ''}"><div class="wrap"><div>${back ? `<a class="back" href="#${back}">‹ ${names[back] || 'Back'}</a>` : ''}<h1>${title}</h1></div>${right}</div></header>`;
 }
 
 export async function shareOrDownload(files) {
