@@ -51,6 +51,7 @@ export const rel = s => {
 
 export const num = v => { if (v === '' || v == null) return null; const n = parseFloat(v); return isNaN(n) ? null : n; };
 export const r2 = n => Math.round(n * 100) / 100;
+export const r3 = n => Math.round(n * 1000) / 1000;
 export const r1 = n => Math.round(n * 10) / 10;
 export const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
 export const plural = (n, w, p = w + 's') => `${n} ${n === 1 ? w : p}`;

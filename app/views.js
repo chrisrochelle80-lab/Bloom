@@ -2,8 +2,8 @@
 import * as U from './util.js';
 import { lineChart, C } from './charts.js';
 import {
-  S, L, med, injMeds, pillMeds, vol, nextDue, lastInj, suggestSite, dosesLeft, pillDaysLeft, milestones, poseName, POSES,
-  LEVELS, top, wu, lu, standalone, blobUrl, after, rerender, weekly, dueOn, nextDueDay, freqText, dosesExpected
+  S, L, med, injMeds, pillMeds, vol, doseOn, regimens, nextDue, lastInj, suggestSite, activeVial, vials, expired, dosesLeft, pillDaysLeft, onSchedule, adherence, milestones, poseName, POSES,
+  LEVELS, top, wu, lu, standalone, blobUrl, after, rerender, weekly, dueOn, nextDueDay
 } from './core.js';
 const { $, $$, esc } = U;
 
@@ -14,10 +14,12 @@ const greet = () => {
 
 export function alerts() {
   const s = S.set, t = U.today(), out = [];
+  if (s.setup && S.ui.update) out.push({ c: 'line', h: 'A new version of Bloom is ready', p: 'Takes a second. Your entries stay as they are.', btn: ['update', 'Update now'] });
   if (!standalone()) out.push({ c: 'pk', h: 'Add Bloom to your Home Screen', p: 'In Safari, tap the Share button, then "Add to Home Screen". It opens full screen like an app, and iPhone keeps your journal safe from Safari\'s automatic cleanup.' });
   for (const m of injMeds()) {
     const n = dosesLeft(m);
     if (n != null && n <= 2) out.push({ c: 'warn', h: n === 0 ? `${m.name}: vial empty` : `${m.name}: ${U.plural(n, 'dose')} left`, p: 'Time to request a refill or open a new vial.', href: '#meds' });
+    for (const v of vials(m.id)) if (v.exp && U.diff(t, v.exp) <= 30 && v.remainMl > 0) out.push({ c: 'warn', h: expired(v) ? `${m.name}: a vial expired ${U.fmt(v.exp)}` : `${m.name}: a vial expires ${U.fmt(v.exp)}`, p: expired(v) ? 'Mark it finished under Medications once you\'ve replaced it.' : 'Plan for a new one.', href: '#meds' });
   }
   for (const m of pillMeds()) {
     const d = pillDaysLeft(m);
@@ -48,12 +50,12 @@ export function vToday() {
   }
 
   const inj = injMeds().map(m => {
-    const due = nextDue(m), dd = U.diff(t, due), site = suggestSite(m), v = vol(m, m.dose), last = lastInj(m.id);
+    const due = nextDue(m), dd = U.diff(t, due), site = suggestSite(m), { dose } = doseOn(m), v = vol(m, dose, activeVial(m)), last = lastInj(m.id);
     const hot = dd <= 0;
     const status = dd < 0 ? `${U.plural(-dd, 'day')} overdue` : dd === 0 ? 'Injection day' : dd === 1 ? 'Tomorrow' : U.fmt(due, { wd: 'long' });
     return `<div class="card ${hot ? 'em' : 'pk'}">
       <div class="row sb"><div><p class="sm">${esc(m.name)} · next injection</p><h2 style="font-size:28px">${status}</h2></div>${dd > 1 ? `<div class="stat">${dd}<small> days</small></div>` : ''}</div>
-      <p class="sm" style="margin-top:10px">${m.dose ?? '?'} mg${v != null ? ` · draw <b>${v} mL</b>` : ''} · site <b>${esc(site)}</b>${last ? `<br>Last: ${U.fmt(last.date)}, ${esc(last.site)}` : ''}</p>
+      <p class="sm" style="margin-top:10px">${dose ?? '?'} mg${v != null ? ` · draw <b>${v} mL</b>` : ''} · site <b>${esc(site)}</b>${last ? `<br>Last: ${U.fmt(last.date)}, ${esc(last.site)}` : ''}</p>
       <button class="btn ${hot ? 'on-em' : ''} wide" style="margin-top:14px" data-a="inj" data-med="${m.id}">Log injection</button></div>`;
   }).join('');
 
@@ -87,7 +89,7 @@ export function vToday() {
   const hCard = S.set.healthHide ? '' : !hs
     ? `<div class="card line"><div class="row sb"><h3>Bring in Apple Health</h3><button class="lnk" data-a="hhide">Hide</button></div><p class="sm mut">Weight, blood pressure, heart rate and sleep, in two taps once the shortcut is set up.</p><a class="btn soft wide" href="#health" style="margin-top:12px">Set it up</a></div>`
     : U.diff(hs, t) >= 1 ? `<div class="card line"><h3>Sync Apple Health</h3><p class="sm mut">Last synced ${U.rel(hs)}. Tap Get data, then come back with ◀ Bloom at the top left and tap Paste.</p><div class="grid2" style="margin-top:12px"><button class="btn em" data-a="hrun">Get data</button><button class="btn pk" data-a="hpaste">Paste</button></div></div>` : '';
-  const al = alerts().map(a => `<${a.href ? `a href="${a.href}"` : 'div'} class="card ${a.c}" style="display:block;text-decoration:none"><h3>${esc(a.h)}</h3><p class="sm">${a.p}</p></${a.href ? 'a' : 'div'}>`).join('');
+  const al = alerts().map(a => `<${a.href ? `a href="${a.href}"` : 'div'} class="card ${a.c}" style="display:block;text-decoration:none"><h3>${esc(a.h)}</h3><p class="sm">${a.p}</p>${a.btn ? `<button class="btn em wide" style="margin-top:12px" data-a="${a.btn[0]}">${a.btn[1]}</button>` : ''}</${a.href ? 'a' : 'div'}>`).join('');
 
   const fs = L('first')[0];
   return `<section class="hero"><div class="wrap">${hero}<button class="icon plus" data-a="add" aria-label="Add an entry">+</button></div></section>
@@ -105,7 +107,7 @@ function entry(r) {
   switch (r.type) {
     case 'injection': { const m = med(r.medId); tg = tag('Rx'); h = `${r.doseMg ?? ''} mg ${esc(m?.name || 'injection')}`; p = [r.time && U.fmtTime(r.time), r.site, r.volMl && `${r.volMl} mL`, r.pain != null && `pain ${r.pain}/5`, ...(r.reactions || [])].filter(Boolean).map(esc).join(' · ') + (r.notes ? `<br>${esc(r.notes)}` : ''); break; }
     case 'checkin': tg = tag('Me', 'pk'); h = 'Check-in'; p = s.scales.filter(x => r.scales?.[x.k] != null).slice(0, 5).map(x => `${esc(x.l)} ${r.scales[x.k]}`).join(' · ') + (r.symptoms?.length ? `<br>${r.symptoms.map(esc).join(', ')}` : '') + (r.win ? `<br>“${esc(r.win)}”` : '') + (r.note ? `<br>${esc(r.note.slice(0, 160))}${r.note.length > 160 ? '…' : ''}` : ''); break;
-    case 'weekly': { tg = tag('Bd', 'ink'); h = 'Body check'; const ms = [['weight', 'Weight', wu()], ...s.measures.map(m => [m.k, m.l, lu()])].filter(([k]) => r.meas?.[k] != null); const ch = Object.values(r.areas || {}).filter(a => a.lvl > 0).length; p = ms.slice(0, 4).map(([k, l, u]) => `${esc(l)} ${r.meas[k]} ${u}`).join(' · ') + (ch ? `<br>${U.plural(ch, 'change')} noticed` : '') + (r.note ? `<br>${esc(r.note.slice(0, 140))}` : ''); break; }
+    case 'weekly': { tg = tag('Bd', 'ink'); h = 'Body check'; const ms = [['weight', 'Weight', wu()], ...s.measures.map(m => [m.k, m.l, lu()])].filter(([k]) => r.meas?.[k] != null); const ch = Object.values(r.areas || {}).filter(a => a.lvl > 0).length; p = ms.slice(0, 4).map(([k, l, u]) => `${esc(l)} ${U.r1(r.meas[k])} ${u}`).join(' · ') + (ch ? `<br>${U.plural(ch, 'change')} noticed` : '') + (r.note ? `<br>${esc(r.note.slice(0, 140))}` : ''); break; }
     case 'lab': tg = tag('Lb', 'ln'); h = 'Lab results'; p = s.labs.filter(l => r.vals?.[l.k] != null).map(l => `${esc(l.l)} ${r.vals[l.k]} ${esc(l.u)}`).join(' · '); break;
     case 'appt': tg = tag('Dr', 'ln'); h = esc(r.kind); p = [r.time && U.fmtTime(r.time), r.provider].filter(Boolean).map(esc).join(' · ') + (r.notes ? `<br>${esc(r.notes.slice(0, 160))}` : ''); break;
     case 'first': tg = tag('1st', 'pk'); h = esc(r.title); p = esc(r.note || ''); break;
@@ -246,7 +248,7 @@ export function vTrends() {
     if (el('ch-lab') && labDef) lineChart(el('ch-lab'), [{ color: C.em, pts: labs.filter(r => r.vals?.[tr.lab] != null).map(r => [U.ms(r.date), r.vals[tr.lab]]) }], { band: [labDef.lo, labDef.hi], empty: 'No results yet.' });
     if (el('ch-dose')) {
       const ser = injMeds().map((m, i) => {
-        const regs = L('regimen').filter(r => r.medId === m.id).reverse().map(r => [U.ms(r.date), r.dose]);
+        const regs = regimens(m.id).filter(r => r.date <= t).map(r => [U.ms(r.date), r.dose]);
         if (regs.length) regs.push([x1, regs.at(-1)[1]]);
         return { color: COLORS[i], pts: regs };
       });
@@ -272,8 +274,7 @@ export function vTrends() {
   const injs = L('injection').reverse();
   let onTime = '', siteBars = '';
   if (injs.length >= 2) {
-    let ok = 0, tot = 0;
-    for (let i = 1; i < injs.length; i++) { const m = med(injs[i].medId); if (!m || injs[i].medId !== injs[i - 1].medId) continue; tot++; if (U.diff(injs[i - 1].date, injs[i].date) <= (m.interval || 7) + 1) ok++; }
+    const { ok, n: tot } = onSchedule(injs);
     if (tot) onTime = `${Math.round(ok / tot * 100)}%`;
   }
   const sites = {};
@@ -282,12 +283,10 @@ export function vTrends() {
   siteBars = Object.entries(sites).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div><span>${esc(k)}</span><span class="tr"><i style="width:${v / sMax * 100}%"></i></span><span class="mut">${v}</span></div>`).join('');
 
   // pill adherence (last 30 days or since start)
-  const from = U.diff(s.startDate, t) < 30 ? s.startDate : U.add(t, -29);
-  const nd = Math.max(1, U.diff(from, t) + 1);
-  const adh = pillMeds().filter(m => m.slots.length && dosesExpected(m, from, t)).map(m => {
-    const got = S.recs.filter(r => r.type === 'pill' && r.medId === m.id && r.date >= from && r.date <= t).length;
-    const exp = Math.max(1, dosesExpected(m, from, t));
-    return `<div><span>${esc(m.name)}</span><span class="tr"><i style="width:${Math.min(100, got / exp * 100)}%"></i></span><span class="mut">${Math.round(got / exp * 100)}%</span></div>`;
+  const from = U.add(t, -29);
+  const adh = pillMeds().filter(m => m.slots.length).map(m => {
+    const a = adherence(m, from, t);
+    return a ? `<div><span>${esc(m.name)}</span><span class="tr"><i style="width:${a.pct}%"></i></span><span class="mut">${a.pct}%</span></div>` : '';
   }).join('');
 
   return `${top('Trends')}
@@ -313,6 +312,6 @@ export function vTrends() {
         <h3 style="margin-top:18px">Dose over time (mg)</h3><div class="chart" id="ch-dose"></div>
         <h3 style="margin-top:18px">Sites used in this range</h3><div class="bars" style="margin-top:10px">${siteBars || '<p class="empty">None in this range.</p>'}</div>` : '<p class="empty">Log an injection to see this.</p>'}
       </section>
-      ${adh ? `<section class="sec"><h2>Pills taken</h2><p class="sm mut">Since ${U.fmt(from)}.</p><div class="bars" style="margin-top:10px">${adh}</div></section>` : ''}
+      ${adh ? `<section class="sec"><h2>Pills taken</h2><p class="sm mut">Last 30 days, or since you started each one.</p><div class="bars" style="margin-top:10px">${adh}</div></section>` : ''}
     </div>`;
 }

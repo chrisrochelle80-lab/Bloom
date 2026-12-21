@@ -1,9 +1,11 @@
 // Secondary screens: More, Medications, Labs, Appointments, Milestones, Summary, Reminders, Settings, Setup.
 import { DB } from './db.js';
 import * as U from './util.js';
+import { makePin } from './lock.js';
+import { DATA_VERSION } from './migrate.js';
 import {
-  S, L, F, find, med, injMeds, pillMeds, vol, nextDue, dosesLeft, pillDaysLeft, vials, milestones, top, after, sheet, toast,
-  put, saveSet, rerender, DEF, INJ_NAMES, FREQ, SLOTS, WD, weekly, freqText, dosesExpected, nextDueDay, LEVELS, wu, lu, shareOrDownload, standalone, closeSheet
+  S, L, F, find, med, injMeds, pillMeds, vol, doseOn, nextChange, regimens, nextDue, dosesLeft, pillDaysLeft, vials, expired, onSchedule, adherence, reschedule, milestones, top, after, sheet, toast,
+  commit, saveSet, saveFailed, rerender, DEF, INJ_NAMES, FREQ, SLOTS, WD, weekly, freqText, nextDueDay, LEVELS, wu, lu, shareOrDownload, closeSheet
 } from './core.js';
 const { $, $$, esc } = U;
 
@@ -59,16 +61,16 @@ function moreStatus() {
 export function vMeds() {
   const t = U.today();
   const injCards = S.set.meds.filter(m => m.kind === 'injection').map(m => {
-    const v = vol(m, m.dose), dl = dosesLeft(m), vs = vials(m.id);
-    const regs = L('regimen').filter(r => r.medId === m.id);
+    const { dose, interval } = doseOn(m), v = vol(m, dose), dl = dosesLeft(m), vs = vials(m.id), next = nextChange(m);
+    const regs = regimens(m.id).reverse();
     return `<div class="card ${m.active === false ? 'line' : ''}">
-      <div class="row sb"><div><h3>${esc(m.name || 'Injection')}</h3><p class="sm mut">${m.dose ?? '?'} mg every ${m.interval} days${m.conc ? ` · ${m.conc} mg/mL · draw ${v} mL` : ''}${m.active === false ? ' · stopped' : ''}</p></div><button class="btn sm soft" data-a="med" data-id="${m.id}">Edit</button></div>
-      ${m.active !== false ? `<p class="sm" style="margin-top:8px">Next due <b>${U.fmt(nextDue(m), { wd: 1 })}</b></p>` : ''}
+      <div class="row sb"><div><h3>${esc(m.name || 'Injection')}</h3><p class="sm mut">${dose ?? '?'} mg every ${interval} days${v != null ? ` · ${m.conc} mg/mL · draw ${v} mL` : ''}${m.active === false ? ' · stopped' : ''}</p></div><button class="btn sm soft" data-a="med" data-id="${m.id}">Edit</button></div>
+      ${m.active !== false ? `<p class="sm" style="margin-top:8px">Next due <b>${U.fmt(nextDue(m), { wd: 1 })}</b></p>` : ''}${next ? `<p class="sm">Changes to <b>${next.dose} mg every ${next.interval} days</b> on ${U.fmt(next.date, { wd: 1 })}</p>` : ''}
       <h3 style="margin-top:16px;font-size:15px">Vials</h3>
-      ${vs.length ? vs.map(x => `<button data-a="vial" data-id="${x.id}" style="display:block;width:100%;text-align:left;background:none;border:0;padding:10px 0;color:inherit"><div class="row sb"><span class="sm">${x.lot ? 'Lot ' + esc(x.lot) + ' · ' : ''}opened ${U.fmt(x.date)}${x.exp ? ` · exp ${U.fmt(x.exp)}` : ''}</span><b class="sm nowrap">${U.r2(x.remainMl)} / ${x.totalMl} mL</b></div><div class="meter ${x.remainMl / x.totalMl < .2 ? 'low' : ''}"><i style="width:${Math.min(100, x.remainMl / x.totalMl * 100)}%"></i></div></button>`).join('') : '<p class="sm mut">No vial tracked yet.</p>'}
-      ${dl != null ? `<p class="sm" style="margin-top:6px">About <b>${U.plural(dl, 'dose')}</b> left${dl > 0 ? `, enough until around <b>${U.fmt(U.add(nextDue(m), (dl - 1) * m.interval))}</b>` : ''}.</p>` : ''}
+      ${vs.length ? vs.map(x => `<button data-a="vial" data-id="${x.id}" style="display:block;width:100%;text-align:left;background:none;border:0;padding:10px 0;color:inherit"><div class="row sb"><span class="sm">${x.lot ? 'Lot ' + esc(x.lot) + ' · ' : ''}${x.date ? `opened ${U.fmt(x.date)}` : 'not opened yet'}${x.conc && x.conc !== m.conc ? ` · <b>${x.conc} mg/mL</b>` : ''}${x.exp ? (expired(x) ? ' · <b class="wr">expired</b>' : ` · exp ${U.fmt(x.exp)}`) : ''}</span><b class="sm nowrap">${x.remainMl} / ${x.totalMl} mL</b></div><div class="meter ${x.remainMl / x.totalMl < .2 ? 'low' : ''}"><i style="width:${Math.min(100, x.remainMl / x.totalMl * 100)}%"></i></div></button>`).join('') : '<p class="sm mut">No vial tracked yet.</p>'}
+      ${dl != null ? `<p class="sm" style="margin-top:6px">About <b>${U.plural(dl, 'dose')}</b> left${dl > 0 ? `, enough until around <b>${U.fmt(U.add(nextDue(m), (dl - 1) * interval))}</b>` : ''}.</p>` : ''}
       <button class="btn sm soft" style="margin-top:10px" data-a="addvial" data-med="${m.id}">+ Add vial</button>
-      ${regs.length ? `<details style="margin-top:14px"><summary class="sm b">Dose history (${regs.length})</summary>${regs.map(r => `<p class="sm" style="margin-top:6px">${U.fmt(r.date)} · ${r.dose} mg every ${r.interval} days</p>`).join('')}</details>` : ''}
+      ${regs.length ? `<details style="margin-top:14px"><summary class="sm b">Dose history (${regs.length})</summary>${regs.map(r => `<button class="lnk sm" style="display:block" data-a="edit" data-id="${r.id}">${U.fmt(r.date)} · ${r.dose} mg every ${r.interval} days</button>`).join('')}</details>` : ''}
     </div>`;
   }).join('');
   const pillCards = S.set.meds.filter(m => m.kind === 'pill').map(m => {
@@ -107,7 +109,7 @@ export function labDefsForm() {
       const l = (fd.get('l' + i) || '').trim(); if (!l) continue;
       out.push({ k: fd.get('k' + i) || 'x' + U.uid(), l, u: (fd.get('u' + i) || '').trim(), lo: U.num(fd.get('lo' + i)), hi: U.num(fd.get('hi' + i)) });
     }
-    S.set.labs = out; await saveSet(); rerender(); toast('Saved');
+    await saveSet(d => { d.labs = out; }); rerender(); toast('Saved');
   });
 }
 
@@ -141,69 +143,84 @@ export function vMilestones() {
 }
 
 // ---------- summary for provider ----------
-function buildSummary(from) {
-  const s = S.set, t = U.today(), inR = r => r.date >= from && r.date <= t;
-  const secs = [];
-  secs.push({ h: 'Overview', rows: [['Name', s.name || '—'], ['HRT start', `${U.fmt(s.startDate, { year: 1 })} (day ${U.diff(s.startDate, t) + 1})`], ['Period covered', `${U.fmt(from, { year: 1 })} to ${U.fmt(t, { year: 1 })}`]] });
-  secs.push({ h: 'Current medications', rows: s.meds.filter(m => m.active !== false).map(m => m.kind === 'injection' ? [m.name, `${m.dose} mg IM every ${m.interval} days (${m.conc} mg/mL, ${vol(m, m.dose)} mL)`] : [m.name, `${m.strength}, ${freqText(m).replace(/^./, c => c.toLowerCase())}`]) });
+// Periods the summary can cover. "start" also reaches back for the baseline taken before day 1.
+function sumPeriod(k) {
+  const t = U.today(), s = S.set.startDate, visit = L('appt').find(a => a.date < t)?.date;
+  if (k === 'visit' && visit) return { from: visit };
+  if (k === '30' || k === '90') return { from: U.add(t, 1 - +k) };
+  return s > t ? { from: U.add(t, -90), before: true } : { from: s, base: true };
+}
+function buildSummary(k) {
+  const { from, base, before } = sumPeriod(k);
+  const s = S.set, t = U.today(), Y = d => U.fmt(d, { year: 1 }), inR = r => r.date >= from && r.date <= t;
+  const oldest = (list, get) => list.filter(r => get(r) != null && r.date <= t).sort((a, b) => a.date.localeCompare(b.date));
+  // first and latest value in the period; "since starting" uses the last value from before day 1 as the first
+  const change = (list, get, unit) => {
+    const all = oldest(list, get), a = base ? all.filter(r => r.date <= from).at(-1) || all.find(inR) : all.find(inR), z = all.filter(inR).at(-1);
+    if (!a || !z) return a ? `${U.r1(get(a))} ${unit} (${U.fmt(a.date)})` : null;
+    return a === z ? `${U.r1(get(z))} ${unit} (${U.fmt(z.date)})` : `${U.r1(get(a))} (${U.fmt(a.date)}) → ${U.r1(get(z))} ${unit} (${U.fmt(z.date)})`;
+  };
+  const secs = [], dn = U.diff(s.startDate, t);
+  secs.push({ h: 'Overview', rows: [['Name', s.name || '—'], ['Start date', `${Y(s.startDate)} (${dn >= 0 ? `day ${dn + 1}` : `in ${U.plural(-dn, 'day')}`})`], ['Period covered', before ? `Up to ${Y(t)}, before starting` : `${Y(from)} to ${Y(t)}`]] });
+  secs.push({ h: 'Current medications', rows: s.meds.filter(m => m.active !== false).map(m => {
+    if (m.kind !== 'injection') return [m.name, [m.strength, freqText(m).replace(/^./, c => c.toLowerCase()), m.perDose > 1 && `${m.perDose} per dose`].filter(Boolean).join(', ')];
+    const { dose, interval } = doseOn(m), v = vol(m, dose), n = nextChange(m);
+    return [m.name || 'Injection', `${dose ?? '?'} mg every ${interval} days${v != null ? ` (${v} mL of ${m.conc} mg/mL)` : ''}${n ? `, changing to ${n.dose} mg every ${n.interval} days on ${Y(n.date)}` : ''}`];
+  }) });
   const regs = L('regimen').filter(inR);
-  if (regs.length) secs.push({ h: 'Dose changes', rows: regs.reverse().map(r => [U.fmt(r.date, { year: 1 }), `${med(r.medId)?.name || ''}: ${r.dose} mg every ${r.interval} days`]) });
+  if (regs.length) secs.push({ h: 'Dose changes', rows: regs.reverse().map(r => [Y(r.date), `${med(r.medId)?.name || ''}: ${r.dose} mg every ${r.interval} days`]) });
   const inj = L('injection').filter(inR).reverse();
   if (inj.length) {
-    let ok = 0, n = 0;
-    for (let i = 1; i < inj.length; i++) { const m = med(inj[i].medId); if (inj[i].medId !== inj[i - 1].medId) continue; n++; if (U.diff(inj[i - 1].date, inj[i].date) <= (m?.interval || 7) + 1) ok++; }
-    const pain = U.avg(inj.map(r => r.pain).filter(v => v != null));
+    const { ok, n } = onSchedule(inj), pain = U.avg(inj.map(r => r.pain).filter(v => v != null));
     const re = {}; inj.forEach(r => (r.reactions || []).forEach(x => re[x] = (re[x] || 0) + 1));
-    secs.push({ h: 'Injections', rows: [['Logged', String(inj.length)], ['On schedule', n ? `${ok} of ${n} intervals` : '—'], ['Sites', [...new Set(inj.map(r => r.site))].join(', ')], ['Average pain', pain != null ? `${U.r1(pain)} / 5` : '—'], ['Reactions', Object.entries(re).map(([k, v]) => `${k} ×${v}`).join(', ') || 'None noted']] });
+    secs.push({ h: 'Injections', rows: [['Logged', `${inj.length}, latest ${Y(inj.at(-1).date)}`], ['On schedule', n ? `${ok} of ${n} intervals` : '—'], ['Sites', [...new Set(inj.map(r => r.site).filter(Boolean))].join(', ') || '—'], ['Average pain', pain != null ? `${U.r1(pain)} / 5` : '—'], ['Reactions', Object.entries(re).map(([k, v]) => `${k} ×${v}`).join(', ') || 'None noted']] });
   }
-  const nd = U.diff(from < s.startDate ? s.startDate : from, t) + 1;
-  const pstart = from < s.startDate ? s.startDate : from;
-  const pills = pillMeds().filter(m => m.slots.length).map(m => { const got = S.recs.filter(r => r.type === 'pill' && r.medId === m.id && inR(r) && r.date >= s.startDate).length; return [m.name, `${got} of ${dosesExpected(m, pstart, t)} doses logged`]; });
-  if (pills.length && nd > 0) secs.push({ h: 'Pills', rows: pills });
+  const pills = pillMeds().filter(m => m.slots.length).map(m => { const a = adherence(m, from, t); return a && [m.name, `${a.got} of ${a.due} doses logged (${a.pct}%)`]; }).filter(Boolean);
+  if (pills.length) secs.push({ h: 'Pills', rows: pills });
+  // labs: every result in the period, plus the last one before it for comparison
+  const labs = L('lab').filter(r => r.date <= t).reverse();
+  const lrows = s.labs.map(d => {
+    const all = labs.filter(r => r.vals?.[d.k] != null), i = all.findIndex(inR), a = i < 0 ? all.slice(-1) : all.slice(Math.max(0, i - 1));
+    const tgt = d.lo != null || d.hi != null ? ` · target ${d.lo ?? ''}–${d.hi ?? ''}` : '';
+    return a.length ? [`${d.l} (${d.u})`, a.map(r => `${r.vals[d.k]} on ${Y(r.date)}${r.date <= s.startDate ? ', before starting' : r.timing ? `, ${r.timing}` : ''}`).join(' → ') + tgt] : null;
+  }).filter(Boolean);
+  if (lrows.length) secs.push({ h: 'Lab results', rows: lrows });
   const cis = L('checkin').filter(inR);
   if (cis.length) {
-    const len = U.diff(from, t) + 1, pf = U.add(from, -len);
-    const prev = L('checkin').filter(r => r.date >= pf && r.date < from);
-    secs.push({ h: `Mood and wellbeing (${cis.length} check-ins, scale 1–5)`, rows: s.scales.map(x => {
+    const len = U.diff(from, t) + 1, pf = base ? '' : U.add(from, -len), prev = L('checkin').filter(r => r.date >= pf && r.date < from);
+    secs.push({ h: `Mood and wellbeing (${U.plural(cis.length, 'check-in')}, scale 1–5)`, rows: s.scales.map(x => {
       const a = U.avg(cis.map(c => c.scales?.[x.k]).filter(v => v != null)); if (a == null) return null;
       const b = U.avg(prev.map(c => c.scales?.[x.k]).filter(v => v != null));
-      return [x.l, `${U.r1(a)}${b != null ? ` (previous period ${U.r1(b)})` : ''}`];
+      return [x.l, `${U.r1(a)}${b != null ? ` (${base ? 'before starting' : 'previous period'} ${U.r1(b)})` : ''}`];
     }).filter(Boolean) });
     const sym = {}; cis.forEach(c => (c.symptoms || []).forEach(y => sym[y] = (sym[y] || 0) + 1));
     const sy = Object.entries(sym).sort((a, b) => b[1] - a[1]);
-    if (sy.length) secs.push({ h: 'Symptoms reported', rows: sy.map(([k, v]) => [k, `${v} of ${cis.length} days`]) });
+    if (sy.length) secs.push({ h: 'Symptoms reported', rows: sy.map(([k, v]) => [k, `${v} of ${U.plural(cis.length, 'check-in')}`]) });
   }
-  const body = [];
-  const wts = [...L('checkin'), ...L('health'), ...L('weekly').map(w => ({ date: w.date, weight: w.meas?.weight }))].filter(r => r.weight != null && inR(r)).sort((a, b) => a.date.localeCompare(b.date));
-  if (wts.length) body.push(['Weight', `${wts[0].weight} → ${wts.at(-1).weight} ${wu()}`]);
-  const bp = [...cis, ...L('health').filter(inR)].filter(c => c.sys != null);
-  const hrs = L('health').filter(h => h.hr != null && inR(h));
-  const sls = L('health').filter(h => h.sleep != null && inR(h));
-  if (sls.length) body.push(['Sleep', `average ${U.r1(U.avg(sls.map(h => h.sleep)))} hours a night (${sls.length} nights, Apple Health)`]);
-  if (hrs.length) body.push(['Resting heart rate', `average ${Math.round(U.avg(hrs.map(h => h.hr)))} bpm (${hrs.length} days, Apple Health)`]);
-  if (bp.length) body.push(['Blood pressure', `average ${Math.round(U.avg(bp.map(c => c.sys)))}/${Math.round(U.avg(bp.filter(c => c.dia != null).map(c => c.dia)) || 0)} (${bp.length} readings, lowest ${Math.min(...bp.map(c => c.sys))} top)`]);
-  const wk = L('weekly').filter(inR).reverse();
-  for (const m of s.measures) { const v = wk.filter(w => w.meas?.[m.k] != null); if (v.length) body.push([m.l, `${v[0].meas[m.k]} → ${v.at(-1).meas[m.k]} ${lu()}`]); }
+  const body = [], hl = L('health').filter(inR), row = (k, v) => v && body.push([k, v]);
+  row('Weight', change([...L('checkin'), ...L('health'), ...L('weekly')], r => r.weight ?? r.meas?.weight, wu()));
+  const bp = [...cis, ...hl].filter(c => c.sys != null), dia = bp.filter(c => c.dia != null);
+  if (bp.length) row('Blood pressure', `average ${Math.round(U.avg(bp.map(c => c.sys)))}/${dia.length ? Math.round(U.avg(dia.map(c => c.dia))) : '—'} (${U.plural(bp.length, 'reading')}, lowest top number ${Math.min(...bp.map(c => c.sys))})`);
+  const hrs = hl.filter(h => h.hr != null), sls = hl.filter(h => h.sleep != null);
+  if (hrs.length) row('Resting heart rate', `average ${Math.round(U.avg(hrs.map(h => h.hr)))} bpm (${U.plural(hrs.length, 'day')}, Apple Health)`);
+  if (sls.length) row('Sleep', `average ${U.r1(U.avg(sls.map(h => h.sleep)))} hours a night (${U.plural(sls.length, 'night')}, Apple Health)`);
+  for (const m of s.measures) row(m.l, change(L('weekly'), r => r.meas?.[m.k], lu()));
   if (body.length) secs.push({ h: 'Body', rows: body });
-  const lw = wk.at(-1);
+  const lw = L('weekly').find(inR);
   if (lw) { const ch = s.areas.filter(a => lw.areas?.[a.k]?.lvl > 0).map(a => [a.l, `${LEVELS[lw.areas[a.k].lvl]}${lw.areas[a.k].note ? ' – ' + lw.areas[a.k].note : ''}`]); if (ch.length) secs.push({ h: `Changes noticed (as of ${U.fmt(lw.date)})`, rows: ch }); }
-  const labs = L('lab').filter(inR);
-  if (labs.length) secs.push({ h: 'Lab results', rows: labs.flatMap(r => s.labs.filter(d => r.vals?.[d.k] != null).map(d => [`${U.fmt(r.date)} ${d.l}${r.timing ? ` (${r.timing})` : ''}`, `${r.vals[d.k]} ${d.u}`])) });
-  const qs = L('question').filter(q => !q.done);
+  const qs = L('question').filter(q => !q.done).reverse();
   if (qs.length) secs.push({ h: 'Questions', rows: qs.map((q, i) => [`${i + 1}.`, q.text]) });
   return secs;
 }
 export function vSummary() {
-  const t = U.today(), s = S.set;
-  const lastAppt = L('appt').find(a => a.date < t);
-  const opts = [[s.startDate, 'Since starting'], [U.add(t, -29), 'Last 30 days'], [U.add(t, -89), 'Last 90 days']];
-  if (lastAppt) opts.unshift([lastAppt.date, `Since last visit (${U.fmt(lastAppt.date)})`]);
-  const from = S.ui.sumFrom || opts[0][0];
-  const secs = buildSummary(from);
+  const t = U.today(), visit = L('appt').find(a => a.date < t);
+  const opts = [['start', S.set.startDate > t ? 'Everything so far' : 'Since starting, with baseline'], ...(visit ? [['visit', `Since last visit (${U.fmt(visit.date)})`]] : []), ['30', 'Last 30 days'], ['90', 'Last 90 days']];
+  const k = opts.some(o => o[0] === S.ui.sumFrom) ? S.ui.sumFrom : visit ? 'visit' : 'start';
+  const secs = buildSummary(k);
   S.ui.sumText = secs.map(x => `${x.h.toUpperCase()}\n${x.rows.map(([k, v]) => `- ${k}: ${v}`).join('\n')}`).join('\n\n');
   return `${top('Doctor summary', 'more')}
     <div class="wrap">
-      <div class="noprint stack" style="margin-top:8px">${F.sel('sumfrom', 'Covering', opts, from, 'data-sum')}
+      <div class="noprint stack" style="margin-top:8px">${F.sel('sumfrom', 'Covering', opts, k, 'data-sum')}
         <div class="grid2"><button class="btn em" data-a="print">Print / save PDF</button><button class="btn soft" data-a="copysum">Copy as text</button></div></div>
       <div class="sum" style="margin-top:12px">${secs.map(x => `<h3>${esc(x.h)}</h3><table>${x.rows.map(([k, v]) => `<tr><th style="width:38%">${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>`).join('')}
       <p class="xs mut" style="margin-top:16px">Self-reported in Bloom on ${U.fmt(t, { year: 1 })}.</p></div>
@@ -211,43 +228,55 @@ export function vSummary() {
 }
 
 // ---------- reminders ----------
-function ics() {
+const icsText = s => String(s).replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/\r?\n/g, '\\n');
+// Calendar lines may be at most 75 bytes; longer ones continue on the next line after a space.
+function fold(l) {
+  const out = []; let cur = '', n = 0;
+  for (const ch of l) { const b = new TextEncoder().encode(ch).length; if (n + b > 73) { out.push(cur); cur = ' '; n = 1; } cur += ch; n += b; }
+  return [...out, cur].join('\r\n');
+}
+export function ics() {
   const s = S.set, r = s.remind, lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Bloom//EN', 'CALSCALE:GREGORIAN'];
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const ev = (uid, date, time, rule, title, desc) => {
     const dt = date.replace(/-/g, '') + 'T' + time.replace(':', '') + '00';
-    lines.push('BEGIN:VEVENT', `UID:${uid}@bloom`, `DTSTAMP:${stamp}`, `DTSTART:${dt}`, 'DURATION:PT10M', `RRULE:${rule}`, `SUMMARY:${title}`, `DESCRIPTION:${desc}`,
-      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${title}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
+    lines.push('BEGIN:VEVENT', `UID:${uid}@bloom`, `DTSTAMP:${stamp}`, `DTSTART:${dt}`, 'DURATION:PT10M', `RRULE:${rule}`, `SUMMARY:${icsText(title)}`, `DESCRIPTION:${icsText(desc)}`,
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(title)}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
   };
   for (const m of injMeds()) {
+    const { dose, interval } = doseOn(m);
     let d = nextDue(m); if (d < U.today()) d = U.today();
-    ev('inj-' + m.id, d, r.inj || '19:00', `FREQ=DAILY;INTERVAL=${m.interval || 7}`, s.remind.discreet ? 'Bloom' : `Injection day · ${m.dose} mg`, 'Open Bloom to log it.');
+    ev('inj-' + m.id, d, r.inj || '19:00', `FREQ=DAILY;INTERVAL=${interval}`, r.discreet ? 'Bloom' : `Injection day · ${dose} mg`, 'Open Bloom to log it.');
   }
   const BYDAY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
-  if (s.remind.pills) for (const m of pillMeds()) m.slots.forEach(sl => ev(`pill-${m.id}-${sl}`, nextDueDay(m), r[sl] || '09:00', weekly(m) ? `FREQ=WEEKLY;BYDAY=${m.days.map(d => BYDAY[d]).join(',')}` : 'FREQ=DAILY', s.remind.discreet ? 'Bloom' : `${m.name} (${sl.toLowerCase()})`, 'Tap the pill in Bloom once taken.'));
+  if (r.pills) for (const m of pillMeds()) m.slots.forEach(sl => ev(`pill-${m.id}-${sl}`.replace(/\s/g, ''), nextDueDay(m), r[sl] || '09:00', weekly(m) ? `FREQ=WEEKLY;BYDAY=${m.days.map(d => BYDAY[d]).join(',')}` : 'FREQ=DAILY', r.discreet ? 'Bloom' : `${m.name} (${sl.toLowerCase()})`, 'Tap the pill in Bloom once taken.'));
   lines.push('END:VCALENDAR');
-  return lines.join('\r\n');
+  return lines.map(fold).join('\r\n') + '\r\n';
 }
 export function vReminders() {
   const s = S.set, r = s.remind;
   const slots = [...new Set(pillMeds().flatMap(m => m.slots))];
   after(() => {
     const f = $('#remf'); if (!f) return;
-    const upd = async () => {
-      r.inj = f.inj.value; slots.forEach(sl => r[sl] = f['t_' + sl].value); r.pills = f.pills.checked; r.discreet = f.discreet.checked;
-      $('#icslink').href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics());
-      await saveSet();
-    };
-    f.addEventListener('input', upd); f.addEventListener('change', upd); upd();
+    const link = () => { $('#icslink').href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics()); };
+    f.addEventListener('submit', e => e.preventDefault());
+    f.addEventListener('change', async () => {
+      try {
+        await saveSet(d => { d.remind.inj = f.inj.value; slots.forEach(sl => d.remind[sl] = f['t_' + sl].value); d.remind.pills = f.pills.checked; d.remind.discreet = f.discreet.checked; });
+        link();
+      } catch (e) { saveFailed(e); }
+    });
+    link();
   });
+  const box = (n, l) => `<label class="row"><input type="checkbox" class="cb" name="${n}" ${r[n] ? 'checked' : ''}> ${l}</label>`;
   return `${top('Reminders', 'more')}
     <div class="wrap stack" style="margin-top:8px">
       <div class="card pk"><p>Web apps on iPhone can't send their own notifications without a server, so Bloom puts repeating reminders in your Calendar instead. They're ordinary Calendar alerts, so they work even when Bloom is closed.</p></div>
-      <form id="remf" class="stack" onsubmit="return false">
+      <form id="remf" class="stack">
         ${F.time('inj', 'Injection reminder time', r.inj)}
-        <label class="row"><input type="checkbox" name="pills" ${r.pills ? 'checked' : ''} style="width:24px;height:24px;accent-color:var(--em)"> Also remind me about pills</label>
+        ${box('pills', 'Also remind me about pills')}
         <div class="grid2">${slots.map(sl => F.time('t_' + sl, `${sl} pills`, r[sl] || '09:00')).join('')}</div>
-        <label class="row"><input type="checkbox" name="discreet" ${r.discreet ? 'checked' : ''} style="width:24px;height:24px;accent-color:var(--em)"> Discreet titles (just "Bloom")</label>
+        ${box('discreet', 'Discreet titles (just "Bloom")')}
       </form>
       <a id="icslink" class="btn em wide" href="#">Add to Calendar</a>
       <button class="btn soft wide" data-a="icsfile">Share as a file instead</button>
@@ -263,12 +292,12 @@ export function vSettings() {
     const e = await navigator.storage?.estimate?.().catch(() => null);
     const p = await navigator.storage?.persisted?.().catch(() => null);
     const el = $('#storeinfo');
-    if (el) el.textContent = `${S.recs.length} entries, ${L('photo').length} photos${e ? ` · about ${(e.usage / 1048576).toFixed(1)} MB used` : ''}${p ? ' · protected storage on' : ''}${DB.persistent ? '' : ' · WARNING: storage unavailable, data will not be kept'}`;
+    if (el) el.textContent = `${S.recs.length} entries, ${L('photo').length} photos${e ? ` · about ${(e.usage / 1048576).toFixed(1)} MB used` : ''}${p ? ' · protected storage on' : ''}`;
   });
   return `${top('Settings', 'more')}
     <div class="wrap">
     <section class="sec" style="margin-top:12px"><h2>You</h2>
-      <form id="setf" class="stack">${F.text('name', 'Name', s.name)}${F.date('start', 'HRT start date', s.startDate, 'required')}${F.sel('units', 'Units', [['imperial', 'Pounds and inches'], ['metric', 'Kilograms and centimetres']], s.units)}
+      <form id="setf" class="stack">${F.text('name', 'Name', s.name)}${F.date('start', 'Start date', s.startDate, 'required')}${F.sel('units', 'Units', [['imperial', 'Pounds and inches'], ['metric', 'Kilograms and centimetres']], s.units)}
       <button class="btn wide">Save</button></form></section>
     <section class="sec"><h2>Privacy</h2><div class="card"><div class="row sb"><div><b>Passcode lock</b><p class="sm mut">${s.pin ? 'On. Bloom locks when you leave it for 30 seconds.' : 'Off'}</p></div><button class="btn sm ${s.pin ? 'soft' : 'em'}" data-a="pin">${s.pin ? 'Change' : 'Turn on'}</button></div>${s.pin ? '<button class="lnk" data-a="pinoff" style="margin-top:6px">Turn off passcode</button>' : ''}</div></section>
     <section class="sec"><h2>Check-in items</h2><div class="list">
@@ -297,43 +326,66 @@ const CUST = {
 export function custForm(key) {
   const c = CUST[key];
   sheet(c.t, `<p class="hint">${c.hint}. Past entries keep their data when you rename or remove an item here.</p>${F.area('v', '', c.to(S.set[key]), 'style="min-height:50vh"')}<button type="button" class="lnk" id="cdef">Reset to defaults</button>`, async fd => {
-    S.set[key] = c.from(fd.get('v'), S.set[key]); await saveSet(); rerender(); toast('Saved');
+    const v = c.from(fd.get('v'), S.set[key]); await saveSet(d => { d[key] = v; }); rerender(); toast('Saved');
   }, { init: f => f.querySelector('#cdef').onclick = () => f.v.value = c.to(DEF()[key]) });
 }
 
 // ---------- backup / restore ----------
 const toDataUrl = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
 function b64ToBuf(d) { const bin = atob(d.split(',')[1]); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; }
+// The passcode stays with the phone, not the backup. Otherwise a forgotten passcode would come back with it.
+const withoutPin = ({ pin, pinTry, ...rest }) => rest;
 export async function backup() {
-  sheet('Backup', '<p id="bstat">Preparing your backup…</p>', null);
-  const blobs = await DB.all('blobs');
-  const out = [];
-  for (const b of blobs) out.push({ id: b.id, mime: b.mime, data: await toDataUrl(new Blob([b.buf], { type: b.mime })) });
-  const data = { app: 'bloom', v: 1, at: new Date().toISOString(), settings: S.set, records: S.recs, blobs: out };
-  const file = new File([JSON.stringify(data)], `bloom-backup-${U.today()}.json`, { type: 'application/json' });
+  sheet('Backup', '<div id="bstat" aria-live="polite"><p>Preparing your backup…</p></div>', null);
+  let file, n = 0;
+  try {
+    const want = L('photo').length, ids = await DB.keys('blobs');
+    // One photo at a time, handed to a Blob as we go, so a big library doesn't fill the phone's memory.
+    const parts = [JSON.stringify({ app: 'bloom', v: 2, at: new Date().toISOString(), settings: withoutPin(S.set), records: S.recs }).slice(0, -1) + ',"blobs":['];
+    for (const id of ids) {
+      const b = await DB.get('blobs', id); if (!b) continue;
+      parts.push(new Blob([(n++ ? ',' : '') + JSON.stringify({ id: b.id, mime: b.mime, data: await toDataUrl(new Blob([b.buf], { type: b.mime })) })]));
+    }
+    parts.push(']}');
+    file = new File(parts, `bloom-backup-${U.today()}.json`, { type: 'application/json' });
+    if (n < want) throw new Error(`${want - n} photos could not be read`);
+  } catch (e) {
+    console.error(e);
+    if ($('#bstat')) $('#bstat').innerHTML = `<p><b>The backup didn't work, so no file was made.</b></p><p class="sm mut" style="margin-top:6px">${esc(e?.message || e)}. Close Bloom completely, open it and try again.</p>`;
+    return;
+  }
   const st = $('#bstat'); if (!st) return;
-  st.outerHTML = `<p>Ready: ${S.recs.length} entries and ${out.length} photos (${(file.size / 1048576).toFixed(1)} MB).</p><p class="sm mut">Choose "Save to Files", then iCloud Drive, so it's safe even if something happens to this phone.</p><button class="btn em wide" id="bsave">Save backup file</button>`;
+  st.innerHTML = `<p>Ready: ${S.recs.length} entries and ${U.plural(n, 'photo')} (${(file.size / 1048576).toFixed(1)} MB).</p><p class="sm mut" style="margin:8px 0 14px">Choose "Save to Files", then iCloud Drive, so it's safe even if something happens to this phone.</p><button type="button" class="btn em wide" id="bsave">Save backup file</button>`;
   $('#bsave').onclick = async () => {
-    const ok = await shareOrDownload(file);
-    if (ok !== false) { S.set.lastBackup = U.today(); await saveSet(); closeSheet(); rerender(); toast('Backup saved'); }
+    try {
+      if (await shareOrDownload(file) === false) return;
+      await saveSet(d => { d.lastBackup = U.today(); }); closeSheet(); rerender(); toast('Backup saved');
+    } catch (e) { saveFailed(e); }
   };
 }
+// Check and unpack the whole file before touching anything, so a bad file can't cost you your journal.
+export function readBackup(txt) {
+  const d = JSON.parse(txt);
+  if (d?.app !== 'bloom' || !Array.isArray(d.records) || !d.settings || typeof d.settings !== 'object') throw new Error('not a backup');
+  if (!d.records.every(r => r && typeof r.id === 'string' && typeof r.type === 'string')) throw new Error('damaged entries');
+  const blobs = (d.blobs || []).map(b => { if (!b?.id || !/^data:/.test(b.data || '')) throw new Error('damaged photos'); return { id: b.id, mime: b.mime, buf: b64ToBuf(b.data) }; });
+  return { at: d.at, blobs, records: d.records.filter(r => r.id !== 'settings'), settings: { ...DEF(), ...withoutPin(d.settings), id: 'settings', type: 'settings', v: d.settings.v || 1 } };
+}
 export async function restore(file) {
-  let data;
-  try { data = JSON.parse(await file.text()); } catch { toast("That file isn't a Bloom backup"); return; }
-  if (data?.app !== 'bloom' || !Array.isArray(data.records)) { toast("That file isn't a Bloom backup"); return; }
-  sheet('Restore backup', `<p>Backup from <b>${new Date(data.at).toLocaleString()}</b> with ${data.records.length} entries and ${data.blobs?.length || 0} photos.</p><p class="sm" style="color:#d13030">This replaces everything currently in Bloom on this phone.</p>`, async () => {
-    await DB.clear('records'); await DB.clear('blobs');
-    for (const b of data.blobs || []) await DB.put('blobs', { id: b.id, mime: b.mime, buf: b64ToBuf(b.data) });
-    for (const r of data.records) await DB.put('records', r);
-    await DB.put('records', data.settings);
-    location.reload();
+  let b;
+  try { b = readBackup(await file.text()); }
+  catch (e) { console.error(e); toast(/damaged/.test(e.message) ? 'That backup is damaged, so nothing was changed. Try an older one.' : "That file isn't a complete Bloom backup. Nothing was changed.", null, null, 6000); return; }
+  sheet('Restore backup', `<p>Backup from <b>${new Date(b.at).toLocaleString()}</b> with ${b.records.length} entries and ${U.plural(b.blobs.length, 'photo')}.</p>${S.recs.length ? `<p class="sm b wr">This replaces the ${S.recs.length} entries in Bloom on this phone now.</p>` : ''}`, async () => {
+    const pin = S.set.pin ? { pin: S.set.pin } : {};
+    try { await DB.write({ clear: true, put: [...b.records, { ...b.settings, ...pin }], putBlobs: b.blobs }); }
+    catch (e) { console.error(e); toast(`Restore didn't work${e?.name === 'QuotaExceededError' ? ' because this phone is out of storage space' : ''}. Nothing was changed.`, null, null, 7000); return false; }
+    location.hash = ''; location.reload();
   }, { saveLabel: 'Restore' });
 }
 export function eraseForm() {
   sheet('Erase everything', `<p>This deletes every entry, photo and setting in Bloom on this phone. It can't be undone. Make a backup first if you might want it back.</p>${F.text('c', 'Type ERASE to confirm', '', 'required autocapitalize="characters"')}`, async fd => {
     if (fd.get('c').trim().toUpperCase() !== 'ERASE') { toast('Type ERASE to confirm'); return false; }
-    await DB.clear('records'); await DB.clear('blobs'); location.hash = ''; location.reload();
+    await DB.write({ clear: true }); location.hash = ''; location.reload();
   }, { saveLabel: 'Erase' });
 }
 
@@ -359,14 +411,17 @@ export async function importForm(file) {
     + `<p class="sm mut">Nothing already in Bloom is changed.</p>`;
   if (!fresh.length && !newLabs.length && !newMeds.length) { sheet('Import entries', body, async () => {}, { saveLabel: 'OK' }); return; }
   sheet('Import entries', body, async () => {
-    for (const d of newLabs) S.set.labs.push({ k: d.k, l: String(d.l || d.k), u: String(d.u || ''), lo: U.num(d.lo), hi: U.num(d.hi) });
-    for (const m of newMeds) S.set.meds.push(m);
-    for (const r of fresh) await put({ ...r, id: r.id || undefined });
-    await saveSet(); rerender(); toast(`Imported ${U.plural(fresh.length + newMeds.length + newLabs.length, 'item')}`);
+    await commit({
+      put: fresh, set: s => {
+        for (const d of newLabs) s.labs.push({ k: d.k, l: String(d.l || d.k), u: String(d.u || ''), lo: U.num(d.lo), hi: U.num(d.hi) });
+        for (const m of newMeds) s.meds.push(m.kind === 'pill' ? { ...m, sched: reschedule(m, U.today()) } : m);
+      }
+    });
+    rerender(); toast(`Imported ${U.plural(fresh.length + newMeds.length + newLabs.length, 'item')}`);
   }, { saveLabel: 'Import' });
 }
 const medLine = m => m.kind === 'injection'
-  ? `${m.dose ?? '?'} mg every ${m.interval ?? '?'} days${m.conc ? ` (${m.conc} mg/mL)` : ''}`
+  ? `${doseOn(m).dose ?? '?'} mg every ${doseOn(m).interval} days${m.conc ? ` (${m.conc} mg/mL)` : ''}`
   : [m.strength, freqText(m).replace(/^./, c => c.toLowerCase()), m.note].filter(Boolean).join(', ');
 // File meds: {kind:'pill'|'injection', name, strength, slots|freq, perDose, note, match:'regex'} or injection {conc, dose, interval}.
 function importMeds(list) {
@@ -387,19 +442,14 @@ function importMeds(list) {
 }
 
 // ---------- passcode ----------
-export async function hashPin(pin, salt) {
-  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + pin));
-  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
-}
 export function pinForm() {
   sheet('Passcode', `<p class="sm">Pick 4 to 6 digits. If you forget it, the only way back in is to delete Bloom and restore a backup, so keep your backups current.</p>
     ${F.text('a', 'New passcode', '', 'type="password" inputmode="numeric" pattern="[0-9]{4,6}" required autocomplete="new-password"')}${F.text('b', 'Again', '', 'type="password" inputmode="numeric" pattern="[0-9]{4,6}" required autocomplete="new-password"')}`, async fd => {
     const a = fd.get('a'), b = fd.get('b');
     if (!/^\d{4,6}$/.test(a)) { toast('Use 4 to 6 digits'); return false; }
     if (a !== b) { toast("Those don't match"); return false; }
-    const salt = U.uid();
-    S.set.pin = { salt, hash: await hashPin(a, salt), len: a.length };
-    await saveSet(); rerender(); toast('Passcode on');
+    const pin = await makePin(a);
+    await saveSet(d => { d.pin = pin; delete d.pinTry; }); rerender(); toast('Passcode on');
   });
 }
 
@@ -411,22 +461,30 @@ export function vSetup() {
     f.onsubmit = async e => {
       e.preventDefault();
       if (!f.checkValidity()) { f.reportValidity(); return; }
-      const fd = new FormData(f);
-      s.name = fd.get('name').trim(); s.startDate = fd.get('start'); s.units = fd.get('units');
-      Object.assign(inj, { name: fd.get('iname').trim(), conc: U.num(fd.get('conc')), dose: U.num(fd.get('dose')), interval: U.num(fd.get('interval')) || 7 });
-      pills.forEach((m, i) => { const n = +fd.get('pf' + i); Object.assign(m, { name: fd.get('pn' + i).trim(), strength: fd.get('ps' + i).trim(), slots: SLOTS[n], active: !!fd.get('pa' + i) }); });
-      await put({ type: 'regimen', date: s.startDate, medId: inj.id, dose: inj.dose, interval: inj.interval });
-      s.setup = true;
-      await saveSet();
-      location.hash = '#today';
-      rerender();
+      const fd = new FormData(f), start = fd.get('start'), dose = U.num(fd.get('dose')), interval = U.num(fd.get('interval')) || 7;
+      try {
+        await commit({
+          put: [{ type: 'regimen', date: start, medId: inj.id, dose, interval }],
+          set: d => {
+            Object.assign(d, { name: fd.get('name').trim(), startDate: start, units: fd.get('units'), setup: true, v: DATA_VERSION });
+            Object.assign(d.meds.find(m => m.id === inj.id), { name: fd.get('iname').trim(), conc: U.num(fd.get('conc')), dose, interval });
+            pills.forEach((p, i) => {
+              const m = Object.assign(d.meds.find(x => x.id === p.id), { name: fd.get('pn' + i).trim(), strength: fd.get('ps' + i).trim(), slots: SLOTS[+fd.get('pf' + i)], active: !!fd.get('pa' + i) });
+              m.sched = reschedule(m, U.today());
+            });
+          }
+        });
+        location.hash = '#today';
+        rerender();
+      } catch (e) { saveFailed(e); }
     };
   });
   return `<section class="hero"><div class="wrap"><p class="kick">Welcome to</p><div class="big" style="font-size:clamp(80px,26vw,130px)">Bloom</div>
     <p class="sub">A private place for your doses, your changes, and the days in between. Everything stays on this phone.</p></div></section>
-    <div class="wrap"><form id="setupf" class="stack" style="margin-top:20px" novalidate>
+    <div class="wrap"><label class="btn soft wide" style="margin-top:20px">I have a Bloom backup to restore<input type="file" accept=".json,application/json" id="restore" hidden></label>
+      <form id="setupf" class="stack" style="margin-top:20px" novalidate>
       ${F.text('name', 'What should Bloom call you? (optional)', s.name)}
-      ${F.date('start', 'HRT start date (your first dose)', s.startDate, 'required')}
+      ${F.date('start', 'Start date (your first dose)', s.startDate, 'required')}
       <div class="formsec"><h3>Your injection</h3>
         ${F.text('iname', 'Medication', inj.name, 'list="injlist" required placeholder="e.g. Estradiol valerate"')}<datalist id="injlist">${INJ_NAMES.map(n => `<option value="${n}">`).join('')}</datalist>
         <div class="grid2">${F.num('conc', 'Strength (mg/mL)', inj.conc, 'required placeholder="on the vial"')}${F.num('dose', 'Dose (mg)', inj.dose, 'required')}</div>
@@ -434,7 +492,7 @@ export function vSetup() {
         <p class="hint">The vial label says the strength, like "20 mg/mL" or "40 mg/mL". Bloom uses it to work out how many mL to draw. You can change your dose later and Bloom keeps the history.</p>
       </div>
       <div class="formsec"><h3>Pills</h3>
-        ${pills.map((m, i) => `<div class="card stack"><label class="row"><input type="checkbox" name="pa${i}" checked style="width:24px;height:24px;accent-color:var(--em)"> <b>Track this one</b></label>
+        ${pills.map((m, i) => `<div class="card stack"><label class="row"><input type="checkbox" name="pa${i}" checked class="cb"> <b>Track this one</b></label>
           <div class="grid2">${F.text('pn' + i, 'Name', m.name)}${F.text('ps' + i, 'Strength', m.strength)}</div>${F.sel('pf' + i, 'How often', FREQ.filter(f => f[0] !== 7), m.slots.length)}</div>`).join('')}
         <p class="hint">You can add more medications, pill counts and refills later under More.</p>
       </div>
@@ -524,13 +582,15 @@ export function parseHealth(txt) {
   return { days, counts, n };
 }
 async function finishHealth({ days, n }) {
-  for (const [date, t] of Object.entries(days)) {
-    const id = 'h-' + date, r = { ...(find(id) || { id, type: 'health', date }) };
-    for (const [k, vs] of Object.entries(t)) r[k] = k === 'weight' ? vs.at(-1) : U.r1(U.avg(vs));
-    await put(r);
-  }
-  S.set.healthSync = U.today();
-  await saveSet(); rerender();
+  await commit(() => ({
+    put: Object.entries(days).map(([date, t]) => {
+      const id = 'h-' + date, r = { ...(find(id) || { id, type: 'health', date }) };
+      for (const [k, vs] of Object.entries(t)) r[k] = k === 'weight' ? vs.at(-1) : U.r1(U.avg(vs));
+      return r;
+    }),
+    set: d => { d.healthSync = U.today(); }
+  }));
+  rerender();
   toast(`Imported ${U.plural(n, 'reading')} from Apple Health`, null, null, 3000);
 }
 function healthSheet(res) {

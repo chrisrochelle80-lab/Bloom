@@ -82,14 +82,34 @@ export const find = id => S.recs.find(r => r.id === id);
 export const med = id => S.set.meds.find(m => m.id === id);
 export const injMeds = () => S.set.meds.filter(m => m.kind === 'injection' && m.active !== false);
 export const pillMeds = () => S.set.meds.filter(m => m.kind === 'pill' && m.active !== false);
-export const vol = (m, dose) => (m && m.conc && dose != null) ? U.r2(dose / m.conc) : null;
+// Millilitres to draw. The vial in hand decides the strength; the prescription is the fallback.
+export const strength = (m, v) => v?.conc || m?.conc || null;
+export const vol = (m, dose, v) => (strength(m, v) && dose != null) ? U.r3(dose / strength(m, v)) : null;
 export const dayN = d => U.diff(S.set.startDate, d) + 1;
 export const wu = () => S.set.units === 'metric' ? 'kg' : 'lb';
 export const lu = () => S.set.units === 'metric' ? 'cm' : 'in';
 export const hasSpiro = () => S.set.meds.some(m => /spiro/i.test(m.name) && m.active !== false);
 
+// Dose history for a medicine, oldest first.
+export const regimens = id => S.recs.filter(r => r.type === 'regimen' && r.medId === id).sort((a, b) => a.date.localeCompare(b.date) || (a.at || 0) - (b.at || 0));
+// The dose and interval in force on a date. A change set for a future date doesn't apply until then.
+export function doseOn(m, date = U.today()) {
+  const rs = regimens(m.id), r = rs.filter(x => x.date <= date).at(-1) || rs[0];
+  return { dose: r?.dose ?? m.dose, interval: r?.interval || m.interval || 7 };
+}
+export const nextChange = m => regimens(m.id).slice(1).find(r => r.date > U.today());
 export const lastInj = id => L('injection').find(r => r.medId === id);
-export const nextDue = m => { const l = lastInj(m.id); return l ? U.add(l.date, m.interval || 7) : S.set.startDate; };
+export const nextDue = m => { const l = lastInj(m.id); return l ? U.add(l.date, doseOn(m).interval) : (regimens(m.id)[0]?.date || S.set.startDate); };
+// How many injections came within a day of their interval, using the interval in force at the time.
+export function onSchedule(injs) {
+  const prev = {}; let ok = 0, n = 0;
+  for (const r of [...injs].sort((a, b) => byDate(b, a))) {
+    const m = med(r.medId), p = prev[r.medId]; prev[r.medId] = r;
+    if (!m || !p) continue;
+    n++; if (U.diff(p.date, r.date) <= doseOn(m, p.date).interval + 1) ok++;
+  }
+  return { ok, n };
+}
 export function suggestSite(m) {
   const used = {};
   for (const r of L('injection')) if (r.medId === m.id && !(r.site in used)) used[r.site] = r.date + (r.time || '');
@@ -98,16 +118,20 @@ export function suggestSite(m) {
   for (const s of sites) { if (!(s in used)) return s; if (!best || used[s] < used[best]) best = s; }
   return best;
 }
-export const vials = id => L('vial').filter(v => v.medId === id && !v.done).reverse();
-export const activeVial = id => vials(id).find(v => v.remainMl > 0);
+// Vials in use, first opened first. Ones not opened yet come last.
+export const vials = id => S.recs.filter(r => r.type === 'vial' && r.medId === id && !r.done).sort((a, b) => (a.date || '9').localeCompare(b.date || '9') || (a.at || 0) - (b.at || 0));
+export const expired = v => !!v.exp && v.exp < U.today();
+const holds = (m, v) => { const n = vol(m, doseOn(m).dose, v); return n ? Math.floor((v.remainMl + 1e-6) / n) : 0; };
+// The vial to draw from: the first one with a full dose left, otherwise whatever has something in it.
+export const activeVial = m => { const vs = vials(m.id).filter(v => !expired(v) && v.remainMl > 0); return vs.find(v => holds(m, v) >= 1) || vs[0]; };
 export function dosesLeft(m) {
-  const vs = vials(m.id), v = vol(m, m.dose);
-  if (!vs.length || !v) return null;
-  return vs.reduce((n, x) => n + Math.floor((x.remainMl + 1e-6) / v), 0);
+  const vs = vials(m.id);
+  if (!vs.length || !doseOn(m).dose || !vs.some(v => strength(m, v))) return null;
+  return vs.filter(v => !expired(v)).reduce((n, v) => n + holds(m, v), 0);
 }
 // Pills can run daily (slots per day) or on chosen weekdays (m.days = [0-6], one dose on each).
 export const weekly = m => !!m.days?.length;
-export const freqKey = m => weekly(m) ? 7 : m.slots.length;
+export const freqKey = m => weekly(m) ? 7 : m.slots?.length ?? 1;
 export const dueOn = (m, date) => !weekly(m) || m.days.includes(U.pd(date).getDay());
 export const nextDueDay = (m, from = U.today()) => { for (let i = 0; i < 7; i++) { const d = U.add(from, i); if (dueOn(m, d)) return d; } return from; };
 export function freqText(m) {
@@ -115,11 +139,26 @@ export function freqText(m) {
   const n = m.days.length;
   return `${['Once', 'Twice', 'Three times'][n - 1] || n + ' times'} a week (${[...m.days].sort().map(d => WD[d]).join(', ')})`;
 }
-// doses expected between two dates, inclusive
-export function dosesExpected(m, from, to) {
-  if (!weekly(m)) return m.slots.length * Math.max(0, U.diff(from, to) + 1);
-  let n = 0; for (let d = from; d <= to; d = U.add(d, 1)) if (dueOn(m, d)) n++;
-  return n;
+// Schedule history: m.sched = [{ from, n, days, off }], oldest first, so a medicine that was
+// added, changed or stopped part-way is only counted for the days it applied.
+export const planOf = m => ({ n: weekly(m) ? 1 : m.slots.length, days: weekly(m) ? [...m.days] : null, off: m.active === false });
+export function planOn(m, date) {
+  const p = m.sched ? m.sched.filter(x => x.from <= date).at(-1) : (date >= S.set.startDate ? planOf(m) : null);
+  return !p || p.off ? 0 : p.days ? +p.days.includes(U.pd(date).getDay()) : p.n;
+}
+// Record the current schedule as starting on a date. Returns the new history.
+export function reschedule(m, from) {
+  const plan = planOf(m), old = (m.sched || []).filter(x => x.from < from), last = old.at(-1);
+  const same = last && last.n === plan.n && !!last.off === plan.off && String(last.days || '') === String(plan.days || '');
+  return same ? old : [...old, { from, ...plan }];
+}
+// Scheduled doses taken between two dates. Doses still to come today don't count as missed.
+export function adherence(m, from, to) {
+  const t = U.today(), logs = S.recs.filter(r => r.type === 'pill' && r.medId === m.id && r.date >= from && r.date <= to);
+  let due = 0;
+  for (let d = from; d <= to && d < t; d = U.add(d, 1)) due += planOn(m, d);
+  if (to >= t) due += Math.min(planOn(m, t), logs.filter(r => r.date === t).length);
+  return due ? { got: Math.min(due, logs.length), due, pct: Math.round(Math.min(due, logs.length) / due * 100) } : null;
 }
 export const pillDaysLeft = m => {
   const perDay = (weekly(m) ? m.days.length / 7 : (m.slots.length || 1)) * (m.perDose || 1);
@@ -137,19 +176,40 @@ export function milestones() {
 }
 
 // ---------- persistence ----------
-export async function put(rec) {
-  rec.id ||= U.uid();
-  rec.at ||= Date.now();
-  const i = S.recs.findIndex(r => r.id === rec.id);
-  if (i >= 0) S.recs[i] = rec; else S.recs.push(rec);
-  try { await DB.put('records', rec); } catch (e) { toast('Could not save. Storage error.'); console.error(e); }
-  return rec;
+// Every change goes through commit(). It writes to disk first, in one transaction, and only then
+// updates what's on screen, so the two can't disagree. Changes run one at a time and in order, so a
+// double tap can't log something twice. If the write fails, commit() throws and nothing has changed.
+//   commit(() => ({ put: [records], del: [ids], set: draft => {...}, putBlobs: [...], delBlobs: [ids] }))
+let line = Promise.resolve();
+export function commit(change) {
+  const run = async () => {
+    const c = typeof change === 'function' ? change() : change;
+    if (!c) return [];
+    const put = (c.put || []).map(r => ({ ...r, id: r.id || U.uid(), at: r.at || Date.now() })), del = c.del || [];
+    let set;
+    if (c.set) { set = structuredClone(S.set); c.set(set); }
+    await DB.write({ put: set ? [...put, set] : put, del, putBlobs: c.putBlobs, delBlobs: c.delBlobs });
+    if (del.length) S.recs = S.recs.filter(r => !del.includes(r.id));
+    if (put.length) {
+      const at = new Map(S.recs.map((r, i) => [r.id, i]));
+      for (const r of put) { if (at.has(r.id)) S.recs[at.get(r.id)] = r; else S.recs.push(r); }
+    }
+    if (set) { for (const k of Object.keys(S.set)) if (!(k in set)) delete S.set[k]; Object.assign(S.set, set); }
+    for (const id of c.delBlobs || []) { if (S.urls.has(id)) URL.revokeObjectURL(S.urls.get(id)); S.urls.delete(id); }
+    return put;
+  };
+  const p = line.then(run);
+  line = p.catch(() => { });
+  return p;
 }
-export async function drop(rec) {
-  S.recs = S.recs.filter(r => r.id !== rec.id);
-  await DB.del('records', rec.id);
+export const put = async rec => (await commit({ put: [rec] }))[0];
+export const drop = rec => commit({ del: [rec.id] });
+export const saveSet = fn => commit({ set: fn });
+export function saveFailed(e, kept) {
+  console.error(e);
+  const why = e?.name === 'QuotaExceededError' ? 'This phone is out of storage space.' : 'iPhone storage had a problem.';
+  toast(`Not saved. ${why} ${kept ? 'Your entry is still open, so try Save again.' : 'Please try again.'}`, null, null, 7000);
 }
-export const saveSet = () => DB.put('records', S.set);
 
 export async function blobUrl(id) {
   if (S.urls.has(id)) return S.urls.get(id);
@@ -167,10 +227,13 @@ export async function photoFile(p) {
 
 // ---------- UI bits ----------
 let toastT;
+// While a sheet is open it covers the page, so the message has to sit inside it to be seen.
+const placeToast = () => ($('#sheet').open ? $('#sheet') : document.body).append($('#toast'));
 export function toast(msg, act, fn, ms) {
   const t = $('#toast');
+  placeToast();
   t.innerHTML = `<span>${esc(msg)}</span>${act ? `<button type="button">${esc(act)}</button>` : ''}`;
-  if (act) t.querySelector('button').onclick = () => { t.classList.remove('show'); fn(); };
+  if (act) t.querySelector('button').onclick = async () => { t.classList.remove('show'); try { await fn(); } catch (e) { saveFailed(e); } };
   t.classList.add('show');
   clearTimeout(toastT);
   toastT = setTimeout(() => t.classList.remove('show'), ms || (act ? 6000 : 2200));
@@ -198,27 +261,37 @@ export const F = {
 // Bottom sheet. onSave(formData, form) -> false keeps it open.
 export function sheet(title, body, onSave, o = {}) {
   const d = $('#sheet');
+  document.body.append($('#toast'));
   d.innerHTML = `<form class="sh" novalidate><header><button type="button" class="lnk" data-x>${onSave ? 'Cancel' : 'Close'}</button><h2>${esc(title)}</h2>${onSave ? `<button class="lnk" type="submit"><b>${o.saveLabel || 'Save'}</b></button>` : '<span></span>'}</header><div class="shb">${body}${o.del ? `<button type="button" class="btn danger wide" data-del style="margin-top:28px">${o.delLabel || 'Delete'}</button>` : ''}</div></form>`;
   const f = d.querySelector('form');
-  f.onsubmit = async e => {
+  let busy = false;
+  const act = async fn => { // one tap at a time; on failure the form stays open with everything in it
+    if (busy) return;
+    busy = true;
+    try { if (await fn() !== false && d.contains(f)) d.close(); }
+    catch (e) { saveFailed(e, true); }
+    busy = false;
+  };
+  f.onsubmit = e => {
     e.preventDefault();
+    if (!onSave) return;
     if (!f.checkValidity()) { f.reportValidity(); return; }
-    const r = await onSave(new FormData(f), f);
-    if (r !== false) d.close();
+    act(() => onSave(new FormData(f), f));
   };
   d.querySelector('[data-x]').onclick = () => d.close();
-  if (o.del) d.querySelector('[data-del]').onclick = async () => { d.close(); await o.del(); };
+  if (o.del) d.querySelector('[data-del]').onclick = () => act(o.del);
   f.addEventListener('click', e => {
     const r = e.target;
     if (r.type !== 'radio' || !r.closest('.scale')) return;
     if (r.dataset.was === '1') { r.checked = false; r.dataset.was = ''; }
     else { $$(`input[name="${r.name}"]`, f).forEach(x => x.dataset.was = ''); r.dataset.was = '1'; }
   });
-  d.showModal();
+  if (!d.open) { d.showModal(); hooks.raise?.(); } // the lock screen stays on top
   d.querySelector('.shb').scrollTop = 0;
   o.init?.(f, d);
   return f;
 }
+export const initSheet = onClose => $('#sheet').addEventListener('close', () => { placeToast(); onClose(); });
 export const closeSheet = () => $('#sheet').open && $('#sheet').close();
 
 export function top(title, back, right = '') {

@@ -1,3 +1,4 @@
+@font-face { font-family: 'Schibsted Grotesk'; font-weight: 400 900; font-display: swap; src: url(font.woff2) format('woff2'); }
 :root {
   color-scheme: light dark;
   --bg: #ffffff; --ink: #0f1311; --mut: #5c6862; --line: #e3e8e5; --card: #f3f6f4;
@@ -231,8 +232,11 @@ body.setup #tabs { display: none; }
 .q input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--em); flex: none; margin: 0; }
 .kpad { display: grid; grid-template-columns: repeat(3, 76px); gap: 16px; justify-content: center; margin-top: 30px; }
 .kpad button { width: 76px; height: 76px; border-radius: 50%; border: 0; background: rgba(255,255,255,.2); color: #fff; font: 600 28px var(--sys); }
-#lock { position: fixed; inset: 0; z-index: 50; background: var(--em); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; }
-#lock[hidden] { display: none; }
+dialog#lock { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; border: 0; background: var(--em); color: #fff; padding: 20px; }
+dialog#lock[open] { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+dialog#lock h2 { font-size: 28px; }
+dialog#lock p { margin-top: 6px; }
+.kpad button:disabled { opacity: .4; }
 .pins { display: flex; gap: 14px; margin-top: 18px; }
 .pins i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; }
 .pins i.f { background: #fff; }
@@ -254,3 +258,6 @@ body.setup #tabs { display: none; }
 .st.g { color: var(--em2); } .st.y { color: var(--amberink); } .st.r { color: var(--red); }
 .legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } .legend .dot { width: 8px; height: 8px; margin-left: 6px; } .legend .dot:first-child { margin-left: 0; }
 .pill.off b { opacity: .6; }
+
+.wr { color: var(--warn); }
+.cb { width: 24px; height: 24px; accent-color: var(--em); flex: none; }

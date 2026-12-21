@@ -12,8 +12,12 @@ All data stays on the device (in the browser's local storage). Nothing is sent t
 ## Hosting
 Static files only, with no build step. Any HTTPS static host works.
 
+## Publishing a change
+1. `node tests/run.mjs` (needs Playwright). All test data is made up.
+2. `node tools/stamp.mjs` writes `sw.js` with a fingerprint of every file. Phones only switch to a new version once every file has arrived and matches.
+
 ## Importing entries
-Settings → Import entries accepts `{"app":"bloom-import","records":[...],"labs":[...]}` and adds the records without changing existing data. Example record:
+More → Import a file accepts `{"app":"bloom-import","records":[...],"labs":[...]}` and adds the records without changing existing data. Example record:
 `{"type":"lab","date":"2026-12-17","vals":{"k":4.6},"note":""}`
 
 ## Apple Health
