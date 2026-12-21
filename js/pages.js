@@ -8,6 +8,7 @@ import {
 const { $, $$, esc } = U;
 
 export function vMore() {
+  const st = moreStatus();
   const items = [
     ['meds', 'Medications and supplies', 'Doses, vials, pill counts, refills'],
     ['labs', 'Lab results', 'Levels over time and your targets'],
@@ -18,9 +19,40 @@ export function vMore() {
     ['reminders', 'Reminders', 'Add dose reminders to Calendar'],
     ['settings', 'Settings and backup', 'Passcode, check-in items, backup']
   ];
+  const dot = c => `<span class="dot ${c || 'off'}" role="img" aria-label="${DOTL[c] || 'No status'}"></span>`;
+  const line = (k, d) => `<p class="xs mut">${st[k] ? `<b class="st ${st[k][0]}">${esc(st[k][1])}</b> · ` : ''}${d}</p>`;
   return `${top('More')}<div class="wrap"><div class="list" style="margin-top:8px">
-      <label class="chev"><span class="dot" style="background:var(--rose)"></span><div><b>Import a file</b><p class="xs mut">Add labs or medications Claude prepared for you</p></div><input type="file" accept=".json,application/json" id="importfile" hidden></label>${items.map(([h, t, d]) => `<a class="chev" href="#${h}"><span class="dot"></span><div><b>${t}</b><p class="xs mut">${d}</p></div></a>`).join('')}</div>
-    <p class="sm mut" style="margin-top:20px">Everything in Bloom is stored on this phone only. Nothing is sent anywhere. Back up from Settings so you never lose it.</p></div>`;
+      <label class="chev">${dot()}<div><b>Import a file</b><p class="xs mut">Add labs or medications Claude prepared for you</p></div><input type="file" accept=".json,application/json" id="importfile" hidden></label>${items.map(([h, t, d]) => `<a class="chev" href="#${h}">${dot(st[h]?.[0])}<div><b>${t}</b>${line(h, d)}</div></a>`).join('')}</div>
+    <p class="xs mut legend" style="margin-top:14px">${dot('g')} Up to date ${dot('y')} Due soon ${dot('r')} Needs attention</p>
+    <p class="sm mut" style="margin-top:14px">Everything in Bloom is stored on this phone only. Nothing is sent anywhere. Back up from Settings so you never lose it.</p></div>`;
+}
+const DOTL = { g: 'Up to date', y: 'Due soon', r: 'Needs attention' };
+// Status for each More item: [colour g|y|r, short text]. Items without data that ages get no colour.
+function moreStatus() {
+  const s = S.set, t = U.today(), out = {};
+  const age = (d, green, yellow) => { const n = U.diff(d, t); return n <= green ? 'g' : n <= yellow ? 'y' : 'r'; };
+  const ago = d => { const n = U.diff(d, t); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n < 60 ? `${n} days ago` : U.fmt(d); };
+  // medications: worst of injection doses left, pill days left and supply counts
+  const m = [];
+  for (const x of injMeds()) { const n = dosesLeft(x); if (n != null) m.push([n <= 2 ? 'r' : n <= 4 ? 'y' : 'g', `${x.name}: ${U.plural(n, 'dose')} left`]); }
+  for (const x of pillMeds()) { const d = pillDaysLeft(x), w = x.refillAt ?? 7; if (d != null) m.push([d <= w ? 'r' : d <= w * 2 ? 'y' : 'g', `${x.name}: ${U.plural(d, 'day')} left`]); }
+  for (const x of s.supplies) if (x.count != null) { const n = Math.floor(x.count / (x.perInj || 1)); m.push([n < 3 ? 'r' : n < 6 ? 'y' : 'g', `${x.name}: ${x.count} left`]); }
+  const rank = { r: 0, y: 1, g: 2 };
+  if (m.length) { m.sort((a, b) => rank[a[0]] - rank[b[0]]); out.meds = m[0][0] === 'g' ? ['g', 'Stock looks good'] : m[0]; }
+  // labs: newest result. Green within 3 months, yellow to 6, red after
+  const lab = L('lab')[0];
+  if (lab) out.labs = [age(lab.date, 90, 180), `Last results ${ago(lab.date)}`];
+  // appointments: something booked is green; otherwise ages from the last visit
+  const ap = L('appt'), next = ap.filter(a => a.date >= t).pop(), last = ap.find(a => a.date < t);
+  if (next) out.appts = ['g', `Next ${U.fmt(next.date)}`];
+  else if (last) out.appts = [U.diff(last.date, t) <= 90 ? 'y' : 'r', `Nothing booked · last ${U.fmt(last.date)}`];
+  // Apple Health: last sync. Green within 2 days, yellow within a week
+  const h = L('health')[0];
+  if (h) out.health = [age(h.date, 2, 7), `Latest ${ago(h.date)}`];
+  // backup: green within 2 weeks, yellow within a month
+  if (s.lastBackup) out.settings = [age(s.lastBackup, 14, 30), `Backed up ${ago(s.lastBackup)}`];
+  else if (S.recs.length) out.settings = ['r', 'No backup yet'];
+  return out;
 }
 
 // ---------- medications ----------
