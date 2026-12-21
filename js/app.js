@@ -1,7 +1,7 @@
 // Boot, router, passcode lock and click actions.
 import { DB } from './db.js';
 import * as U from './util.js';
-import { S, DEF, L, find, med, hooks, afterQ, toast, saveSet, put, rerender } from './core.js';
+import { S, DEF, L, find, med, hooks, afterQ, toast, saveSet, put, rerender, sheet, closeSheet } from './core.js';
 import { vToday, vJournal, vPhotos, vCompare, vTrends } from './views.js';
 import { vMore, vMeds, vLabs, vAppts, vMilestones, vSummary, vReminders, vSettings, vSetup, labDefsForm, custForm, backup, restore, eraseForm, pinForm, hashPin, icsFile, importForm, vHealth, healthPaste, runShortcut } from './pages.js';
 import { injForm, checkinForm, weeklyForm, labForm, apptForm, questionForm, firstForm, medForm, refillForm, vialForm, supplyForm, shootForm, photoView, quickAdd, togglePill, prnPill, FORMS } from './forms.js';
@@ -62,6 +62,7 @@ const ACT = {
   icsfile: icsFile,
   hrun: runShortcut,
   hpaste: () => healthPaste(),
+  hhide: async () => { S.set.healthHide = true; await saveSet(); render(); },
   cust: d => custForm(d.f),
   backup, erase: eraseForm, pin: pinForm,
   pinoff: async () => { S.set.pin = null; await saveSet(); render(); toast('Passcode off'); }
@@ -118,7 +119,8 @@ function lock() {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && S.ui.hwait && Date.now() - S.ui.hwait < 600000) {
     S.ui.hwait = 0;
-    setTimeout(() => toast('Back from Shortcuts', 'Paste Health data', healthPaste, 20000), 400);
+    // A tap is needed before iPhone lets Bloom read the clipboard, so offer one big button.
+    setTimeout(() => sheet('Apple Health', '<p>Welcome back. Tap below to bring in the readings the shortcut copied.</p><button type="button" class="btn em wide" id="hgo">Paste Health data</button>', null, { init: f => f.querySelector('#hgo').onclick = () => { closeSheet(); healthPaste(); } }), 300);
   }
   if (!S.set?.pin) return;
   if (document.hidden) { hiddenAt = Date.now(); document.body.style.filter = 'blur(18px)'; }

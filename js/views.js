@@ -79,11 +79,15 @@ export function vToday() {
   const wCard = wDue ? `<div class="card"><h3>Weekly body check</h3><p class="sm mut">${lw ? `Last one ${U.rel(lw.date)}.` : 'Your first one sets the baseline.'} Measurements, changes you've noticed${!lp || U.diff(lp.date, t) >= 7 ? ', and progress photos' : ''}.</p>
     <div class="grid2" style="margin-top:12px"><button class="btn" data-a="weekly">Body check</button><button class="btn pk" data-a="shoot">Photos</button></div></div>` : '';
 
+  const hs = S.set.healthSync;
+  const hCard = S.set.healthHide ? '' : !hs
+    ? `<div class="card line"><div class="row sb"><h3>Bring in Apple Health</h3><button class="lnk" data-a="hhide">Hide</button></div><p class="sm mut">Weight, blood pressure, heart rate and sleep, in two taps once the shortcut is set up.</p><a class="btn soft wide" href="#health" style="margin-top:12px">Set it up</a></div>`
+    : U.diff(hs, t) >= 1 ? `<div class="card line"><h3>Sync Apple Health</h3><p class="sm mut">Last synced ${U.rel(hs)}. Tap Get data, then come back with ◀ Bloom at the top left and tap Paste.</p><div class="grid2" style="margin-top:12px"><button class="btn em" data-a="hrun">Get data</button><button class="btn pk" data-a="hpaste">Paste</button></div></div>` : '';
   const al = alerts().map(a => `<${a.href ? `a href="${a.href}"` : 'div'} class="card ${a.c}" style="display:block;text-decoration:none"><h3>${esc(a.h)}</h3><p class="sm">${a.p}</p></${a.href ? 'a' : 'div'}>`).join('');
 
   const fs = L('first')[0];
   return `<section class="hero"><div class="wrap">${hero}<button class="icon plus" data-a="add" aria-label="Add an entry">+</button></div></section>
-    <div class="wrap stack" style="margin-top:16px">${inj}${pillCard}${ciCard}${wCard}${al}
+    <div class="wrap stack" style="margin-top:16px">${inj}${pillCard}${ciCard}${wCard}${hCard}${al}
     ${fs ? `<a class="card line" href="#milestones" style="display:block;text-decoration:none"><p class="xs mut">Latest first · ${U.fmt(fs.date)}</p><h3>${esc(fs.title)}</h3></a>` : `<button class="card line" data-a="first" style="display:block;width:100%;text-align:left;color:inherit"><h3>Keep your firsts</h3><p class="sm mut">First time someone gets your name right, first outfit that feels like you. Tap to save one.</p></button>`}
     </div>`;
 }
