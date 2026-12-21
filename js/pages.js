@@ -40,7 +40,7 @@ export function vMeds() {
   }).join('');
   const pillCards = S.set.meds.filter(m => m.kind === 'pill').map(m => {
     const d = pillDaysLeft(m);
-    return `<div class="card ${m.active === false ? 'line' : ''}"><div class="row sb"><div><h3>${esc(m.name)}</h3><p class="sm mut">${esc(m.strength || '')} · ${FREQ.find(f => f[0] === m.slots.length)?.[1] || ''}${m.perDose > 1 ? ` · ${m.perDose} per dose` : ''}${m.active === false ? ' · stopped' : ''}</p></div><button class="btn sm soft" data-a="med" data-id="${m.id}">Edit</button></div>
+    return `<div class="card ${m.active === false ? 'line' : ''}"><div class="row sb"><div><h3>${esc(m.name)}</h3><p class="sm mut">${esc(m.strength || '')} · ${FREQ.find(f => f[0] === m.slots.length)?.[1] || ''}${m.perDose > 1 ? ` · ${m.perDose} per dose` : ''}${m.note ? ` · ${esc(m.note)}` : ''}${m.active === false ? ' · stopped' : ''}</p></div><button class="btn sm soft" data-a="med" data-id="${m.id}">Edit</button></div>
       <div class="row sb" style="margin-top:10px"><p class="sm">${m.stock != null ? `<b>${m.stock}</b> on hand${d != null && m.slots.length ? ` · about ${U.plural(d, 'day')}` : ''}` : '<span class="mut">Not counting pills</span>'}</p><button class="btn sm pk" data-a="refill" data-id="${m.id}">+ Refill</button></div></div>`;
   }).join('');
   const sup = S.set.supplies.map(x => `<div class="row sb" style="padding:10px 0;border-top:1px solid var(--line)"><button data-a="supply" data-id="${x.id}" style="background:none;border:0;text-align:left;color:inherit;padding:0" class="grow"><b>${esc(x.name)}</b><p class="xs mut">${x.perInj} per injection</p></button>
@@ -310,16 +310,45 @@ export async function importForm(file) {
   try { data = JSON.parse(await file.text()); } catch { toast("Couldn't read that file"); return; }
   const recs = (data?.records || []).filter(r => r && IMPORTABLE.includes(r.type) && /^\d{4}-\d{2}-\d{2}$/.test(r.date || ''));
   const fresh = recs.filter(r => !(r.id && find(r.id)));
-  if (!fresh.length) { toast('Nothing new to import'); return; }
   const counts = {}; fresh.forEach(r => counts[r.type] = (counts[r.type] || 0) + 1);
   const names = { lab: 'lab result', appt: 'appointment', question: 'question', first: 'first', checkin: 'check-in', weekly: 'body check', injection: 'injection', regimen: 'dose change' };
   // add any lab tests the file uses that Bloom doesn't know yet
   const newLabs = (data.labs || []).filter(d => d?.k && !S.set.labs.some(x => x.k === d.k));
-  sheet('Import entries', `<p>This adds:</p><ul>${Object.entries(counts).map(([t, n]) => `<li>${U.plural(n, names[t])}</li>`).join('')}</ul>${newLabs.length ? `<p class="sm">and ${U.plural(newLabs.length, 'new lab test')}: ${newLabs.map(d => esc(d.l)).join(', ')}</p>` : ''}<p class="sm mut">Nothing already in Bloom is changed.</p>`, async () => {
+  // medications: add ones Bloom doesn't have; for ones it has, show the file's details to compare
+  const { add: newMeds, check } = importMeds(data.meds);
+  if (!fresh.length && !newLabs.length && !newMeds.length && !check.length) { toast('Nothing new to import'); return; }
+  const li = a => `<ul>${a.map(x => `<li>${x}</li>`).join('')}</ul>`;
+  const body = (fresh.length || newMeds.length ? `<p>This adds:</p>${li([...Object.entries(counts).map(([t, n]) => U.plural(n, names[t])), ...newMeds.map(m => `${esc(m.name)} <span class="mut">(${esc(medLine(m))})</span>`)])}` : '')
+    + (newLabs.length ? `<p class="sm">and ${U.plural(newLabs.length, 'new lab test')}: ${newLabs.map(d => esc(d.l)).join(', ')}</p>` : '')
+    + (check.length ? `<p class="sm b" style="margin-top:12px">Already in Bloom. Compare and edit under Medications if needed:</p>${li(check.map(([f, b]) => `<span class="sm">File: ${esc(f)}<br><span class="mut">Bloom: ${esc(b)}</span></span>`))}` : '')
+    + `<p class="sm mut">Nothing already in Bloom is changed.</p>`;
+  if (!fresh.length && !newLabs.length && !newMeds.length) { sheet('Import entries', body, async () => {}, { saveLabel: 'OK' }); return; }
+  sheet('Import entries', body, async () => {
     for (const d of newLabs) S.set.labs.push({ k: d.k, l: String(d.l || d.k), u: String(d.u || ''), lo: U.num(d.lo), hi: U.num(d.hi) });
+    for (const m of newMeds) S.set.meds.push(m);
     for (const r of fresh) await put({ ...r, id: r.id || undefined });
-    await saveSet(); rerender(); toast(`Imported ${U.plural(fresh.length, 'entry', 'entries')}`);
+    await saveSet(); rerender(); toast(`Imported ${U.plural(fresh.length + newMeds.length + newLabs.length, 'item')}`);
   }, { saveLabel: 'Import' });
+}
+const medLine = m => m.kind === 'injection'
+  ? `${m.dose ?? '?'} mg every ${m.interval ?? '?'} days${m.conc ? ` (${m.conc} mg/mL)` : ''}`
+  : [m.strength, FREQ.find(f => f[0] === m.slots?.length)?.[1].toLowerCase(), m.note].filter(Boolean).join(', ');
+// File meds: {kind:'pill'|'injection', name, strength, slots|freq, perDose, note, match:'regex'} or injection {conc, dose, interval}.
+function importMeds(list) {
+  const add = [], check = [];
+  for (const d of Array.isArray(list) ? list : []) {
+    if (!d?.name) continue;
+    const kind = d.kind === 'injection' ? 'injection' : 'pill';
+    let re; try { re = new RegExp(d.match || d.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'); } catch { continue; }
+    const have = S.set.meds.find(x => kind === 'injection' ? x.kind === 'injection' : x.kind === 'pill' && re.test(x.name))
+      || [...S.set.meds, ...add].find(x => re.test(x.name));
+    const m = kind === 'injection'
+      ? { id: U.uid(), kind, name: String(d.name), conc: U.num(d.conc), dose: U.num(d.dose), interval: U.num(d.interval) || 7, sites: ['L thigh', 'R thigh', 'L ventrogluteal', 'R ventrogluteal'], active: true }
+      : { id: U.uid(), kind, name: String(d.name), strength: String(d.strength || ''), slots: Array.isArray(d.slots) ? d.slots : (SLOTS[d.freq] ?? SLOTS[1]), perDose: U.num(d.perDose) || 1, stock: null, refillAt: 7, active: true, ...(d.note ? { note: String(d.note) } : {}) };
+    if (have) check.push([`${d.name}: ${medLine(m)}`, `${have.name || 'Injection'}: ${medLine(have)}`]);
+    else add.push(m);
+  }
+  return { add, check };
 }
 
 // ---------- passcode ----------
