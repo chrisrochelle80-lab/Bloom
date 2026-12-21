@@ -2,7 +2,7 @@
 import * as U from './util.js';
 import { spark } from './charts.js';
 import { measuresAll, rolling, thenNow } from './views.js';
-import { goalName, goalMetrics, progress, times } from './goals.js';
+import { goalName, goalMetrics, amount, progress, times } from './goals.js';
 import { S, L, LEVELS, POSES, item, top, after, monthMarks, recapTitle, arrivals, onSchedule, adherence, pillMeds } from './core.js';
 const { $$, esc } = U;
 
@@ -59,7 +59,7 @@ export function vRecap() {
     const met = g.reached && g.reached < m.date;
     if (g.kind === 'habit') { const n = times(g, m.from, end); return n && line(esc(g.title), 'This month', U.plural(n, 'time')); }
     if (g.kind === 'once') return met && line(esc(g.title), `Done ${U.fmt(g.reached)}`, '');
-    const p = progress(g, gm, U.ms(late)); return p.cur != null && line(esc(goalName(g, p.x)), met ? `Reached ${U.fmt(g.reached)}` : `Started at ${p.base}`, String(p.cur));
+    const p = progress(g, gm, U.ms(late)); return p.cur != null && line(esc(goalName(g, p.x)), met ? `Reached ${U.fmt(g.reached)}` : `Started at ${esc(amount(p.x, p.base))}`, esc(amount(p.x, p.cur)));
   }).filter(Boolean);
   const letters = L('letter').filter(l => arrivals(l).some(a => a.n === m.k)).map(l => item('Your letter to yourself', `Written ${U.fmt(l.date, { year: 1 })}`, { a: 'letter', data: `data-id="${l.id}"`, cls: 'chev' }));
   const missing = fresh ? [
@@ -68,7 +68,7 @@ export function vRecap() {
   ].filter(Boolean) : [];
   const group = (h, rows) => rows.length ? `<section class="sec"><h2>${h}</h2>${rows.join('')}</section>` : '';
   const parts = [photoSec, sec('Mind and mood', [mood, ...others].filter(Boolean), `Your first few check-ins, then your latest few up to ${U.fmt(end)}.${mind.some(q => !moved(q) && q !== mood) ? ' Anything not listed stayed about the same.' : ''}`),
-    sec('Body', nums.filter(q => q.x.g === 'Body')), sec('Labs', nums.filter(q => q.x.g === 'Labs')), sec('Dose', nums.filter(q => q.x.g === 'Dose')), changes, moments, group('Your goals', goals), group('Your routine', routine), group('From you', letters)].join('');
+    sec('Body', nums.filter(q => q.x.g === 'Body')), sec('Shape', nums.filter(q => q.x.g === 'Shape')), sec('Labs', nums.filter(q => q.x.g === 'Labs')), sec('Dose', nums.filter(q => q.x.g === 'Dose')), changes, moments, group('Your goals', goals), group('Your routine', routine), group('From you', letters)].join('');
 
   return `${top(recapTitle(m.k), 'milestones')}
     <div class="wrap"><p class="mut" style="margin-top:4px">${U.fmt(m.from)} to ${U.fmt(end, { year: 1 })}, and how it compares with when you started.</p>

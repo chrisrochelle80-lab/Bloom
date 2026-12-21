@@ -17,7 +17,7 @@ export function lineChart(el, o) {
   if (x1 - x0 < 6 * DAY) x0 = x1 - 6 * DAY;
   const ys = all.map(p => p[1]).concat([...(o.band || []), o.goal].filter(v => v != null));
   let y0 = o.min ?? Math.min(...ys), y1 = o.max ?? Math.max(...ys);
-  if (o.min == null) { const pad = (y1 - y0) * .14 || Math.max(1, Math.abs(y1) * .02); y0 -= pad; y1 += pad; }
+  if (o.min == null) { const pad = Math.max((y1 - y0) * .14, o.pad || 0) || Math.max(1, Math.abs(y1) * .02); y0 -= pad; y1 += pad; }
   const ticks = o.ticks || [0, 1, 2, 3].map(i => { const v = y0 + (y1 - y0) * (i + .35) / 3.7; return [v, f(v)]; });
   const L = o.ticks ? 4 : 8 + Math.max(...ticks.map(t => t[1].length)) * 7.4 * z, R = W - 10;
   const X = t => L + (t - x0) / (x1 - x0) * (R - L), Y = v => T + (y1 - v) / (y1 - y0) * (H - T - B);

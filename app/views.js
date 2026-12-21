@@ -5,7 +5,7 @@ import {
   S, L, med, injMeds, pillMeds, vol, doseOn, regimens, nextDue, lastInj, suggestSite, siteName, activeVial, vials, expired, dosesLeft, pillDaysLeft, planOn, drafts, draftKey, onSchedule, adherence, milestones, poseName, POSES,
   LEVELS, ICON, word, monthMarks, recapTitle, arrivals, arrived, unread, shotLately, backupDue, item, top, wu, lu, standalone, blobUrl, after, rerender, weekly, dueOn, nextDueDay
 } from './core.js';
-import { goalRows, goalsMet, goalMetrics, progress, live } from './goals.js';
+import { goalRows, goalsMet, canAim, amount, progress, live } from './goals.js';
 const { $, $$, esc } = U;
 
 const greet = () => {
@@ -259,6 +259,12 @@ function between(x, x0) {
 }
 const NOUN = { body: 'Feeling at home in your body', sensitivity: 'Your emotional sensitivity' };
 
+// Proportions, worked out from two measurements in the same weekly body check. good says which way means more
+// curve, and the last two are how a goal is explained: with this one as it is, that's a … of so much.
+const RATIOS = [
+  ['waist', 'hips', 'Waist to hips', 'waist to hip', -1, 'your hips', 'a waist'], ['belly', 'hips', 'Belly to hips', 'belly to hip', -1, 'your hips', 'a belly'],
+  ['shoulders', 'hips', 'Shoulders to hips', 'shoulder to hip', -1, 'your shoulders', 'hips'], ['bust', 'waist', 'Bust to waist', 'bust to waist', 1, 'your waist', 'a bust']
+];
 // Everything that can be charted, in one list. k is the key, g the group it's listed under.
 export function measuresAll(empty) {
   const s = S.set, P = (list, get) => list.map(r => [U.ms(r.date), get(r)]).filter(p => p[1] != null).sort((a, b) => a[0] - b[0]);
@@ -266,6 +272,11 @@ export function measuresAll(empty) {
   for (const x of s.scales) out.push({ k: 's:' + x.k, g: 'Mind and mood', l: x.l, noun: NOUN[x.k] || `Your ${x.l.replace(/^./, c => c.toLowerCase())}`, pts: P(cis, r => r.scales?.[x.k]), scale: x, smooth: true, near: .25, of: 'check-ins' });
   out.push({ k: 'weight', g: 'Body', l: 'Weight', noun: 'Your weight', unit: wu(), pts: P([...cis, ...hl, ...wk], r => r.weight ?? r.meas?.weight), near: wu() === 'kg' ? .5 : 1, of: 'readings' });
   for (const m of s.measures) out.push({ k: 'm:' + m.k, g: 'Body', l: m.l, noun: `Your ${m.l.toLowerCase()}`, unit: lu(), pts: P(wk, r => r.meas?.[m.k]), near: .2, ends: true });
+  for (const [a, b, l, noun, good, held, solved] of RATIOS) {
+    if (![a, b].every(k => s.measures.some(m => m.k === k))) continue;
+    const both = wk.filter(r => r.meas?.[a] > 0 && r.meas?.[b] > 0), last = both[0]?.meas;
+    out.push({ k: `r:${a}-${b}`, g: 'Shape', l, noun: `Your ${noun} ratio`, pts: P(both, r => r.meas[a] / r.meas[b]), near: .01, ends: true, ratio: { good, held, solved, at: last && (a === 'shoulders' ? last[a] : last[b]), solve: t => a === 'shoulders' ? last[a] / t : last[b] * t } });
+  }
   out.push({ k: 'bp', g: 'Body', l: 'Blood pressure', noun: 'Your blood pressure', pts: P([...cis, ...hl], r => r.sys), two: P([...cis, ...hl], r => r.dia), near: 4, of: 'readings', round: true });
   out.push({ k: 'hr', g: 'Body', l: 'Resting heart rate', noun: 'Your resting heart rate', unit: 'bpm', pts: P(hl, r => r.hr), near: 2, of: 'readings', round: true });
   out.push({ k: 'sleep', g: 'Body', l: 'Hours of sleep', noun: 'Your sleep', unit: 'hours', pts: P(hl, r => r.sleep), smooth: true, near: .3, of: 'nights' });
@@ -274,7 +285,7 @@ export function measuresAll(empty) {
   return empty ? out : out.filter(x => x.pts.length);
 }
 // How a value of this kind is written.
-export const show = (x, v) => x.scale ? v.toFixed(1) : x.round ? String(Math.round(v)) : String(x.lab ? U.r3(v) : U.r1(v));
+export const show = (x, v) => x.ratio ? v.toFixed(2) : x.scale ? v.toFixed(1) : x.round ? String(Math.round(v)) : String(x.lab ? U.r3(v) : U.r1(v));
 // First and latest values in the range: an average of a few for everyday readings, single values for labs and tape measurements.
 export function thenNow(x, x0, x1 = Infinity, most = 7) {
   const inside = q => q[0] >= x0 && q[0] <= x1, p = x.pts.filter(inside), k = x.ends ? 1 : Math.min(7, most, Math.floor(p.length / 2)); if (p.length < (x.ends ? 2 : 4)) return null;
@@ -298,8 +309,8 @@ export function vTrends() {
   const x = all.find(m => m.k === tr.sel) || all.find(m => m.k === 's:mood') || all[0];
   const first = Math.min(...all.map(m => m.pts[0][0]), U.ms(t)), x0 = tr.range ? Math.max(first, U.ms(U.add(t, 1 - tr.range))) : first, x1 = U.ms(t);
   const inR = r => U.ms(r.date) >= x0 && r.date <= t, tn = x && thenNow(x, x0), [h, p0] = sentence(x, tn, tr.range);
-  const goal = x && L('goal').find(g => g.kind === 'num' && live(g) && g.metric === x.k), gp = goal && progress(goal), aim = goal && `${show(x, goal.target).replace(/\.0$/, '')}${x.unit ? ' ' + x.unit : ''}`;
-  const p = p0 + (goal && gp.cur != null ? gp.there ? ` That's your goal of ${aim}.` : ` Your goal is ${aim}.` : ''), aims = x && !goal && (x.scale || (x.g === 'Body' && x.k !== 'bp'));
+  const goal = x && L('goal').find(g => g.kind === 'num' && live(g) && g.metric === x.k), gp = goal && progress(goal), aim = goal && amount(x, goal.target);
+  const p = p0 + (goal && gp.cur != null ? gp.there ? ` That's your goal of ${aim}.` : ` Your goal is ${aim}.` : ''), aims = x && !goal && canAim(x);
   // a stepped dose line carries on from before the range and up to today
   const cut = m => { const l = m.pts.filter(q => q[0] >= x0); if (!m.step) return l; const b = m.pts.filter(q => q[0] < x0).at(-1); const out = b ? [[x0, b[1]], ...l] : l; return out.length ? [...out, [x1, out.at(-1)[1]]] : out; };
   const injs = L('injection').filter(r => r.date <= t).reverse(), shots = injs.map(r => U.ms(r.date)), bt = x && between(x, x0);
@@ -311,18 +322,18 @@ export function vTrends() {
     lineChart(el, {
       series: two?.length ? [{ pts: raw, name: 'top number' }, { pts: two, name: 'bottom number', dash: true }] : [x.smooth ? { pts: rolling(raw), raw, faint: raw.length > MANY } : { pts: raw }],
       x0, x1, shots, start: U.ms(s.startDate), step: x.step, unit: x.unit, fmt: num, label: `${h}. ${p}`, empty: 'Nothing in this range.',
-      ...(x.scale ? { min: .8, max: 5.1, ticks: [[1, x.scale.lo || '1'], [2, ''], [3, ''], [4, ''], [5, x.scale.hi || '5']], fmt: v => Number.isInteger(v) ? String(v) : v.toFixed(1) } : {}), ...(x.lab ? { band: [x.lab.lo, x.lab.hi] } : {}), ...(goal ? { goal: goal.target } : {})
+      ...(x.scale ? { min: .8, max: 5.1, ticks: [[1, x.scale.lo || '1'], [2, ''], [3, ''], [4, ''], [5, x.scale.hi || '5']], fmt: v => Number.isInteger(v) ? String(v) : v.toFixed(1) } : {}), ...(x.lab ? { band: [x.lab.lo, x.lab.hi] } : {}), ...(goal ? { goal: goal.target } : {}), ...(x.ratio ? { pad: .02 } : {})
     });
     $$('.sp').forEach(e => { const m = all.find(q => q.k === e.dataset.k); spark(e, m.smooth ? rolling(cut(m)) : cut(m), { x0, x1, step: m.step, ...(m.scale ? { min: 1, max: 5 } : {}) }); });
     const tb = $('#nums'); if (tb) tb.ontoggle = () => { if (tb.open) $('tbody', tb).innerHTML = [...cut(x)].reverse().slice(0, 120).map(q => `<tr><td>${U.fmt(U.ymd(new Date(q[0])), { wd: 1 })}</td><td class="n">${num(q[1])}${x.two ? '/' + (two.find(z => z[0] === q[0])?.[1] ?? '–') : ''} ${esc(x.unit || '')}</td></tr>`).join(''); };
   });
 
-  const groups = ['Mind and mood', 'Body', 'Labs', 'Dose'].map(g => {
+  const groups = ['Mind and mood', 'Body', 'Shape', 'Labs', 'Dose'].map(g => {
     const rows = all.filter(m => m.g === g).map(m => {
       const v = thenNow(m, x0), l = m.pts.filter(q => q[0] >= x0).at(-1), one = l ? show(m, l[1]) : '';
       return `<button class="m" type="button" data-a="tsel" data-f="${m.k}" aria-pressed="${m === x}"><b>${esc(m.l)}</b><span class="sp" data-k="${m.k}"></span><span>${v ? `<em>${v.text(0)} to</em> ${v.text(1)}` : one}</span></button>`;
     });
-    return rows.length ? `<section class="sec"><h2>${g}</h2>${rows.join('')}</section>` : '';
+    return rows.length ? `<section class="sec"><h2>${g}</h2>${rows.join('')}${g === 'Shape' ? '<p class="hint">One measurement divided by the other, from your weekly body check. A lower number next to your hips, or a higher bust to waist, means more curve.</p>' : ''}</section>` : '';
   }).join('');
 
   const wks = L('weekly').filter(inR).reverse().slice(-12), areas = s.areas.filter(a => wks.some(w => w.areas?.[a.k]?.lvl > 0));

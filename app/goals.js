@@ -2,7 +2,7 @@
 // to do once (once). Numbers are read from what's logged anyway, and habits count what was done, never
 // what was missed.
 import * as U from './util.js';
-import { S, L, F, ICON, item, top, find, commit, put, sheet, toast, rerender, closeSheet } from './core.js';
+import { S, L, F, ICON, item, top, lu, find, commit, put, sheet, toast, rerender, closeSheet } from './core.js';
 import { measuresAll, show } from './views.js';
 import { deleter, firstForm } from './forms.js';
 const { $, $$, esc } = U;
@@ -11,6 +11,7 @@ const KINDS = { num: 'A number to reach', habit: 'Something to do each week', on
 // Starting points, by area: [kind, what to follow or do, how many times a week or the number to suggest].
 const IDEAS = [
   ['Body', [['num', 'm:belly'], ['habit', 'Move for 30 minutes', 5], ['habit', 'Strength training', 2]], 'Health guidelines suggest about 150 minutes of movement and two strength sessions a week.'],
+  ['Shape', [['num', 'r:waist-hips'], ['num', 'r:belly-hips'], ['habit', 'Hip and glute strength', 2], ['num', 'weight']], 'Proportions say more about shape than weight does. They change over years, and fuller hips count as much as a smaller waist.'],
   ['Mind and mood', [['num', 's:mood'], ['num', 's:body'], ['habit', 'Ten quiet minutes', 4], ['habit', 'See or call someone I trust', 1]]],
   ['Sleep', [['num', 'sleep', 7], ['habit', 'Phone away before bed', 5]], 'Most adults do best with seven hours or more.'],
   ['Voice, skin and style', [['habit', 'Voice practice, ten minutes', 4], ['habit', 'Moisturizer and sunscreen', 7], ['once', 'Find an outfit that feels like me']]],
@@ -19,19 +20,22 @@ const IDEAS = [
 
 // ---------- working out where a goal stands ----------
 export const live = g => !g.reached && !g.paused;
-export const goalMetrics = () => { const l = measuresAll(true).filter(x => x.scale || x.g === 'Body' && x.k !== 'bp'); return [...l.filter(x => !x.scale), ...l.filter(x => x.scale)]; };
-const amount = (x, v) => `${x.scale ? U.r1(v) : show(x, v)}${x.unit ? ' ' + x.unit : ''}`;
+export const canAim = x => !!x.scale || x.g === 'Shape' || (x.g === 'Body' && x.k !== 'bp');
+export const goalMetrics = () => { const l = measuresAll(true).filter(canAim); return [...l.filter(x => !x.scale), ...l.filter(x => x.scale)]; };
+// Proportions need two decimals, everything else one.
+const near = (x, v) => x.ratio ? U.r2(v) : U.r1(v);
+export const amount = (x, v) => `${x.scale ? U.r1(v) : show(x, v)}${x.unit ? ' ' + x.unit : ''}`;
 // Everyday readings use the average of the latest seven; tape measurements use the latest one.
 export function progress(g, list = goalMetrics(), to = Infinity) {
   const x = list.find(q => q.k === g.metric), pts = x?.pts.filter(p => p[0] <= to) || [], n = pts.length; if (!n) return { x };
-  const av = l => U.r1(U.avg(l.map(p => p[1]))), cur = av(pts.slice(x.ends ? -1 : -7)), base = g.base ?? av(pts.slice(0, x.ends ? 1 : Math.min(7, Math.ceil(n / 2)))), aim = U.r1(g.target);
+  const av = l => near(x, U.avg(l.map(p => p[1]))), cur = av(pts.slice(x.ends ? -1 : -7)), base = g.base ?? av(pts.slice(0, x.ends ? 1 : Math.min(7, Math.ceil(n / 2)))), aim = near(x, g.target);
   const enough = pts.at(-1)[0] >= U.ms(g.date) && n >= (!x.ends ? 3 : g.base == null ? 2 : 1), left = Math.abs(aim - cur);
   return { x, cur, base, left, there: enough && (g.dir < 0 ? cur <= aim : cur >= aim), pct: base === aim ? 0 : Math.max(0, Math.min(1, (cur - base) / (aim - base))) };
 }
 export const goalName = (g, x) => g.kind !== 'num' ? g.title : `${x?.l || g.title} ${g.dir < 0 ? 'down' : 'up'} to ${x ? (x.k === 'sleep' ? U.r1(g.target) : amount(x, g.target)) : U.r1(g.target)}`;
 function standing(g, p) {
   if (!p.x) return 'No longer in what you track';
-  if (p.cur == null) return p.x.scale ? 'Starts with your first check-in' : p.x.ends ? 'Starts with your first measurement' : 'Starts with your first reading';
+  if (p.cur == null) return p.x.scale ? 'Starts with your first check-in' : p.x.ratio ? 'Starts once both are in one body check' : p.x.ends ? 'Starts with your first measurement' : 'Starts with your first reading';
   if (p.there) return `You're there, at ${amount(p.x, p.cur)}`;
   return `${amount(p.x, p.cur)} ${p.x.ends ? 'now' : 'lately'}, ${amount(p.x, p.left)} to go`;
 }
@@ -118,12 +122,17 @@ export function goalForm(rec, kind, pre = {}) {
   let was = '';
   const refresh = f => () => {
     const x = pick(f), p = progress({ ...rec, metric: x.k, target: 0, dir: 1 }, list), v = U.num(f.target.value), last = x.pts.at(-1)?.[0];
-    $('#gnow', f).textContent = p.cur == null ? 'Nothing logged yet, so your first entry becomes the starting point.' : `${x.ends ? `${amount(x, p.cur)} on ${U.fmt(U.ymd(new Date(last)))}` : `${amount(x, p.cur)} on average lately`}.`;
-    $('#gname', f).textContent = `Your goal${x.unit ? ` (${x.unit})` : ''}`; $('#gunit', f).textContent = x.scale ? `1 is ${(x.scale.lo || 'low').toLowerCase()}, 5 is ${(x.scale.hi || 'high').toLowerCase()}` : '';
+    $('#gnow', f).textContent = p.cur == null ? (x.ratio ? 'Log both in one weekly body check, and that becomes your starting point.' : 'Nothing logged yet, so your first entry becomes the starting point.') : `${x.ends ? `${amount(x, p.cur)} on ${U.fmt(U.ymd(new Date(last)))}` : `${amount(x, p.cur)} on average lately`}.`;
+    $('#gname', f).textContent = `Your goal${x.unit ? ` (${x.unit})` : ''}`; $('#gunit', f).textContent = x.scale ? `1 is ${(x.scale.lo || 'low').toLowerCase()}, 5 is ${(x.scale.hi || 'high').toLowerCase()}` : x.ratio ? `for example ${amount(x, (p.cur ?? (x.ratio.good < 0 ? .88 : 1.12)) + x.ratio.good * .03)}` : '';
     $('#gdir', f).hidden = p.cur != null;
-    if (was !== x.k && !rec.dir && !$('[name=dir]:checked', f)) $(`[name=dir][value="${(x.scale ? x.scale.good < 0 : /^(weight|m:waist|m:belly|hr)$/.test(x.k)) ? -1 : 1}"]`, f).checked = true;
+    if (was !== x.k && !rec.dir && !$('[name=dir]:checked', f)) $(`[name=dir][value="${(x.scale ? x.scale.good < 0 : x.ratio ? x.ratio.good < 0 : /^(weight|m:waist|m:belly|hr)$/.test(x.k)) ? -1 : 1}"]`, f).checked = true;
     was = x.k;
     const weeks = f.by.value && U.diff(t, f.by.value) / 7, pace = x.k === 'weight' && weeks > 0 && v != null && p.cur > v ? (p.cur - v) / weeks : 0, most = x.unit === 'kg' ? .9 : 2;
+    if (x.ratio) {
+      const { at, held, solved, solve } = x.ratio, ok = v >= .4 && v <= 2.5, inch = n => `${U.r1(n)} ${lu()}`;
+      $('#gtip', f).textContent = [ok && at && `With ${held} at ${inch(at)}, that's ${solved} of ${inch(solve(v))}.`, ok && p.cur != null && Math.abs(v - p.cur) > .1 ? "That's a big change for one goal." : '', 'Shape changes over years, so a step of 0.02 to 0.05 is a good first goal.', /hips$/.test(x.k) && 'Fuller hips bring it down too.'].filter(Boolean).join(' ');
+      return;
+    }
     $('#gtip', f).textContent = pace > most ? `That's about ${U.r1(pace)} ${x.unit} a week. ${x.unit === 'kg' ? 'Half a kilo to one' : 'One to two pounds'} a week is a steadier pace, so a later date may be kinder.`
       : /^(weight|m:)/.test(x.k) ? 'Your medications can change your weight and shape too, so check this goal with your provider. Give it a few months, since shape often changes before the number does.' : '';
   };
@@ -136,7 +145,8 @@ export function goalForm(rec, kind, pre = {}) {
       const x = pick(f), target = U.num(fd.get('target')), p = progress({ ...rec, metric: x.k, target: 0, dir: 1 }, list), from = isNew ? p.cur : p.base;
       if (target == null || target <= 0) { toast('Type the number you want to reach'); return false; }
       if (x.scale && (target < 1 || target > 5)) { toast('Pick a number from 1 to 5'); return false; }
-      if (from != null && U.r1(target) === from) { toast(isNew ? "That's where you are now, so pick a number to move toward" : "That's where you started, so pick a different number", null, null, 3500); return false; }
+      if (x.ratio && (target < .4 || target > 2.5)) { toast('Type it as a decimal, like 0.85', null, null, 3000); return false; }
+      if (from != null && near(x, target) === from) { toast(isNew ? "That's where you are now, so pick a number to move toward" : "That's where you started, so pick a different number", null, null, 3500); return false; }
       Object.assign(nr, { metric: x.k, title: x.l, target, dir: from != null ? (target < from ? -1 : 1) : +fd.get('dir') || 1, base: from ?? null });
     }
     await put(nr); rerender(); toast(isNew ? 'Goal added' : 'Goal saved');
