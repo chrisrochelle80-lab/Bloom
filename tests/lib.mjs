@@ -31,7 +31,7 @@ export const check = (name, ok, got) => { results.push([ok, name, got]); };
 export const eq = (name, got, want) => check(name, JSON.stringify(got) === JSON.stringify(want), `got ${JSON.stringify(got)}, wanted ${JSON.stringify(want)}`);
 
 export async function open(b, url, o = {}) {
-  const c = await b.newContext({ ...devices['iPhone 14'], serviceWorkers: 'block', ...o });
+  const c = await b.newContext({ ...devices['iPhone 14'], serviceWorkers: 'block', bypassCSP: true, ...o });
   const p = await c.newPage(); p.errs = [];
   p.on('pageerror', e => p.errs.push(e.message)); p.on('console', m => m.type() === 'error' && p.errs.push(m.text()));
   if (o.clock) { await p.clock.install({ time: new Date(o.clock) }); }

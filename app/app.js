@@ -1,10 +1,12 @@
 // Boot, router, new-day refresh, updates and click actions.
 import { DB } from './db.js';
 import * as U from './util.js';
-import { S, DEF, find, med, hooks, afterQ, toast, saveSet, saveFailed, commit, put, regimens, sheet, initSheet, closeSheet } from './core.js';
-import { vToday, vJournal, vPhotos, vCompare, vTrends } from './views.js';
-import { vMore, vMeds, vLabs, vAppts, vMilestones, vSummary, vReminders, vSettings, vSetup, labDefsForm, custForm, backup, restore, eraseForm, pinForm, icsFile, importForm, vHealth, healthPaste, runShortcut } from './pages.js';
-import { injForm, checkinForm, weeklyForm, labForm, apptForm, questionForm, firstForm, medForm, refillForm, vialForm, supplyForm, shootForm, photoView, quickAdd, togglePill, prnPill, FORMS } from './forms.js';
+import { S, DEF, find, med, hooks, afterQ, toast, saveSet, saveFailed, commit, put, startMoves, drafts, draftKey, sheet, initSheet, closeSheet } from './core.js';
+import { vToday, vJournal, journalList, vPhotos, vCompare, vTrends } from './views.js';
+import { vMore, vMeds, vLabs, vAppts, vMilestones, vReminders, vSettings, vSetup, labDefsForm, custForm, eraseForm, pinForm, icsFile, importForm, vHealth, healthPaste, runShortcut } from './pages.js';
+import { injForm, checkinForm, weeklyForm, labForm, apptForm, questionForm, firstForm, medForm, refillForm, vialForm, supplyForm, shootForm, photoView, quickAdd, togglePill, prnPill, pillDay, startFix, reopen, FORMS } from './forms.js';
+import { vSummary, sharePdf } from './summary.js';
+import { backup, restore } from './backup.js';
 import { initLock, lock, whenUnlocked } from './lock.js';
 import { migrate } from './migrate.js';
 const { $, $$ } = U;
@@ -13,28 +15,40 @@ const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCom
 const PARENT = { compare: 'photos', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more' };
 const view = $('#view');
 
-let shownDay = '';
+let shownDay = '', shownPage = '', tapped = '';
+// VoiceOver and keyboards lose their place when a page is redrawn, so find the same button again after.
+const SPOTS = '[data-a], a[href], input, select, textarea, summary';
+const mark = e => { const x = e?.closest?.(SPOTS); return x && view.contains(x) ? [x.tagName, x.name, x.id, x.getAttribute('href'), JSON.stringify(x.dataset)].join('|') : ''; };
+const goTo = m => { const x = m && $$(SPOTS, view).find(e => mark(e) === m); if (x && x !== document.activeElement) x.focus({ preventScroll: true }); return !!x; };
+const toTop = () => { const h = $('h1', view); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } };
+// The outline is for keyboards. Moving focus after a tap shouldn't draw one.
+addEventListener('pointerdown', () => document.documentElement.classList.add('touch'), true);
+addEventListener('keydown', () => document.documentElement.classList.remove('touch'), true);
 function render() {
   shownDay = U.today();
   let r = location.hash.slice(1) || 'today';
   if (!S.set.setup) r = 'setup';
   else if (!VIEWS[r] || r === 'setup') r = 'today';
+  const place = r === shownPage && !$('#sheet').open ? tapped || mark(document.activeElement) : '';
+  shownPage = r;
   document.body.classList.toggle('setup', r === 'setup');
   afterQ.length = 0;
   try { view.innerHTML = VIEWS[r](); }
   catch (e) { console.error(e); view.innerHTML = `<div class="wrap" style="padding-top:80px"><h2>Something went wrong</h2><p class="mut" style="margin-top:8px">${U.esc(e.message)}</p><a class="btn" href="#today" style="margin-top:16px">Back to Today</a></div>`; }
-  $$('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === (PARENT[r] || r)));
+  $$('#tabs a').forEach(a => { const on = a.dataset.tab === (PARENT[r] || r); a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   for (const f of afterQ.splice(0)) Promise.resolve().then(f).catch(console.error);
+  if (place) goTo(place);
 }
 hooks.render = render;
-addEventListener('hashchange', () => { closeSheet(); render(); scrollTo(0, 0); });
+hooks.reopen = reopen;
+addEventListener('hashchange', () => { tapped = ''; S.ui.jq = ''; S.ui.plim = 0; closeSheet(); render(); scrollTo(0, 0); toTop(); });
 // Charts are drawn to fit, so redraw them when the width changes. Never redraw a page being typed in.
 let rt, wide = innerWidth;
 addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (innerWidth !== wide) { wide = innerWidth; if ($('#view .chart')) render(); } }, 200); });
 
 // A new day: Bloom often stays open in the background overnight. Redraw so the day count and pills
 // are right, but never under a form that's being filled in.
-const typing = () => $('#sheet').open || (document.activeElement?.matches?.('#view input, #view textarea, #view select'));
+const typing = () => $('#sheet').open || (document.activeElement?.matches?.('#view input:not([type=checkbox]), #view textarea'));
 const newDay = () => { if (S.set?.setup && shownDay && shownDay !== U.today() && !typing()) render(); };
 addEventListener('pageshow', newDay);
 addEventListener('focus', newDay);
@@ -47,6 +61,12 @@ const ACT = {
   inj: d => injForm(null, d.med),
   pill: d => { S.ui.ticked = d.med + d.slot; return togglePill(d.med, +d.slot); },
   prn: d => prnPill(d.med),
+  pillday: () => pillDay(),
+  back: d => { const p = find(d.id); S.ui.cmp = { pose: p.pose, a: p.id }; location.hash = '#compare'; },
+  pmore: () => { S.ui.plim = (S.ui.plim || 24) + 24; render(); },
+  jclear: () => { S.ui.jq = ''; render(); $('#jq')?.focus(); },
+  startfix: startFix,
+  draft: d => { const x = drafts().find(y => draftKey(y) === d.k); if (x) reopen(x); },
   checkin: () => checkinForm(),
   weekly: () => weeklyForm(),
   shoot: () => shootForm(),
@@ -71,13 +91,13 @@ const ACT = {
   labdefs: labDefsForm,
   apptadd: () => apptForm(),
   qdone: async d => { const q = find(d.id); await put({ ...q, done: true }); render(); toast('Marked as asked', 'Undo', async () => { await put({ ...q, done: false }); render(); }); },
-  print: () => { try { print(); } catch { toast('Use Share › Print from Safari'); } },
+  pdf: () => sharePdf(),
   copysum: async () => { try { await navigator.clipboard.writeText(S.ui.sumText); toast('Copied. Paste it into a message or your patient portal.', null, null, 3000); } catch { toast("Couldn't copy"); } },
   icsfile: icsFile,
   hrun: runShortcut,
   hpaste: () => healthPaste(),
   cust: d => custForm(d.f),
-  backup, erase: eraseForm, pin: pinForm,
+  backup: () => backup(), erase: eraseForm, pin: pinForm,
   pinoff: async () => { await saveSet(d => { d.pin = null; delete d.pinTry; }); render(); toast('Passcode off'); },
   reload: () => location.reload(),
   update: () => applyUpdate()
@@ -86,6 +106,7 @@ document.addEventListener('click', async e => {
   const el = e.target.closest('[data-a]');
   if (!el || !ACT[el.dataset.a]) return;
   if (el.type !== 'checkbox') e.preventDefault();
+  if (view.contains(el)) tapped = mark(el);
   try { await ACT[el.dataset.a](el.dataset, el, e); }
   catch (err) { saveFailed(err); if (el.type === 'checkbox') el.checked = !el.checked; }
 });
@@ -98,13 +119,12 @@ document.addEventListener('submit', async e => {
       await put({ type: 'question', date: U.today(), text: v, done: false, answer: '' });
       render(); $('#qadd input')?.focus();
     } else {
-      const fd = new FormData(e.target), start = fd.get('start') || S.set.startDate, units = fd.get('units'), was = S.set.startDate;
+      const fd = new FormData(e.target), start = fd.get('start') || S.set.startDate, units = fd.get('units');
       const switched = units !== S.set.units;
       await commit(() => ({
         put: [
           ...(switched ? toUnits(units) : []),
-          // The first dose of each injection moves with the start date.
-          ...S.set.meds.map(m => regimens(m.id)[0]).filter(r => r && start !== was && r.date === was).map(r => ({ ...r, date: start }))
+          ...startMoves(start)
         ],
         set: d => Object.assign(d, { name: fd.get('name').trim(), startDate: start, units })
       }));
@@ -120,6 +140,12 @@ function toUnits(units) {
     ? { ...r, meas: Object.fromEntries(Object.entries(r.meas || {}).map(([k, v]) => [k, k === 'weight' ? w(v) : l(v)])) }
     : { ...r, weight: w(r.weight) });
 }
+let searching;
+document.addEventListener('input', e => {
+  if (view.contains(e.target)) tapped = mark(e.target);
+  if (e.target.id !== 'jq') return;
+  S.ui.jq = e.target.value; S.ui.jlim = 60; clearTimeout(searching); searching = setTimeout(() => { const l = $('#jlist'); if (l) [l.innerHTML, $('#jn').textContent] = journalList(); }, 120);
+});
 document.addEventListener('change', e => {
   if (e.target.id === 'restore' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; }
   if (e.target.id === 'importfile' && e.target.files[0]) { importForm(e.target.files[0]); e.target.value = ''; }
@@ -168,10 +194,22 @@ async function initUpdates() {
   } catch (e) { console.warn(e); }
 }
 
+// ---------- text size ----------
+// Follow the size chosen in iPhone Settings. -apple-system-body is 17 px at the usual setting.
+function textSize() {
+  if (!('standalone' in navigator)) return;
+  const p = document.createElement('span'); p.style.cssText = 'font:-apple-system-body;position:absolute;visibility:hidden'; p.textContent = 'A';
+  document.body.append(p); const px = parseFloat(getComputedStyle(p).fontSize); p.remove();
+  const to = `${(16 * Math.max(.9, Math.min(1.5, px / 17))).toFixed(1)}px`, el = document.documentElement;
+  if (px && el.style.fontSize !== to) { el.style.fontSize = to; if (window.bloomStarted && !typing()) render(); }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) textSize(); });
+
 // ---------- boot ----------
 async function boot() {
+  textSize();
   initLock();
-  initSheet(() => { if (!$('#sheet').open && (S.ui.update || shownDay !== U.today())) render(); });
+  initSheet(() => { if ($('#sheet').open) return; if ((S.ui.update || shownDay !== U.today() || drafts().length)) render(); if (tapped && !goTo(tapped)) toTop(); });
   let recs;
   try { recs = await DB.all('records'); }
   catch (e) {
@@ -190,6 +228,8 @@ async function boot() {
   try { await migrate(); } catch (e) { console.error(e); }
   render();
   window.bloomStarted = true;
+  // iPhone may have closed Bloom while you were looking something up. Carry straight on.
+  const last = drafts()[0]; if (last && Date.now() - last.at < 15 * 6e4) whenUnlocked(() => reopen(last));
   navigator.storage?.persist?.().catch(() => { });
   initUpdates();
 }

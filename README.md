@@ -1,20 +1,25 @@
 # Bloom
 
-A private, offline-first health journal for iPhone. It tracks medications and doses, daily check-ins, measurements, progress photos, lab results and appointments, and makes a printable summary for appointments.
+A private, offline-first health journal for iPhone. It tracks medications and doses, daily check-ins, measurements, progress photos, lab results and appointments, and makes a PDF summary for appointments.
 
-All data stays on the device (in the browser's local storage). Nothing is sent to a server. Use Settings → Create backup regularly.
+All data stays on the device (in the browser's own storage). A content security policy in `index.html` only lets the page load its own files, so it has no way to send entries anywhere. Use Settings → Create backup regularly. Backups include photos and can be protected with a password (AES-GCM, key from PBKDF2).
+
+The passcode keeps other people out of the app. It doesn't encrypt what's stored, which relies on the iPhone's own passcode.
 
 ## Install on iPhone
 1. Open the hosted URL in Safari.
 2. Tap Share → Add to Home Screen.
 3. Always open Bloom from the Home Screen icon. Data saved in a Safari tab is kept separately.
 
+## Files
+`app/app.js` starts everything and routes taps. `core.js` holds shared state, saving and the entry forms' base. `views.js` has the main screens, `forms.js` the forms, `pages.js` the screens under More, `summary.js` and `pdf.js` the appointment summary, `backup.js` backup and restore, `camera.js` the photo guide, `lock.js` the passcode. Every change goes through `commit()` in `core.js`, which writes to storage first and only then updates the screen.
+
 ## Hosting
 Static files only, with no build step. Any HTTPS static host works.
 
 ## Publishing a change
 1. `node tests/run.mjs` (needs Playwright). All test data is made up.
-2. `node tools/stamp.mjs` writes `sw.js` with a fingerprint of every file. Phones only switch to a new version once every file has arrived and matches.
+2. `node tools/stamp.mjs` writes `sw.js` with a fingerprint of every file, and the hash of the small script in `index.html` into its content security policy. Phones only switch to a new version once every file has arrived and matches.
 
 ## Importing entries
 More → Import a file accepts `{"app":"bloom-import","records":[...],"labs":[...]}` and adds the records without changing existing data. Example record:

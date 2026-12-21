@@ -61,9 +61,10 @@ export const DB = {
   all: async store => (await tx('readonly', s => s(store).getAll())) || [],
   get: (store, id) => tx('readonly', s => s(store).get(id)),
   keys: async store => (await tx('readonly', s => s(store).getAllKeys())) || [],
-  // One all-or-nothing change across both stores. clear empties them first.
+  // One all-or-nothing change across both stores. clear empties them first (or 'records' for just the entries).
   write: ({ put = [], del = [], putBlobs = [], delBlobs = [], clear = false }) => tx('readwrite', s => {
-    if (clear) { s('records').clear(); s('blobs').clear(); }
+    if (clear) s('records').clear();
+    if (clear === true) s('blobs').clear();
     for (const r of put) s('records').put(r);
     for (const i of del) s('records').delete(i);
     for (const b of putBlobs) s('blobs').put(b);

@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- Bloom may only load its own files, and has nowhere it's allowed to send anything. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-8Ql/Q9DOkINsg8+O53WnEYZDdw0I3/HB1TKLLWTIliQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'">
 <title>Bloom</title>
 <meta name="description" content="A private journal for tracking injections, medications, and changes over time.">
 <meta name="theme-color" content="#006747" media="(prefers-color-scheme: light)">

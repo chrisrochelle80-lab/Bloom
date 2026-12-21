@@ -50,16 +50,14 @@ export const ICON = {
 // One row in a list. go: words on the right; tick: true or false for a check circle.
 export function item(title, sub, o = {}) {
   const tag = o.href ? 'a' : 'button', on = o.tick === true;
-  return `<${tag} class="it ${on ? 'done' : ''} ${o.cls || ''}" ${o.href ? `href="${o.href}"` : `type="button" data-a="${o.a}"`} ${o.data || ''} ${o.tick != null && o.pressed !== false ? `aria-pressed="${on}"` : ''}>${o.pre || ''}<span class="grow"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${o.go ? `<span class="go">${o.go}</span>` : ''}${o.tick != null ? `<span class="ck">${ICON.tick}</span>` : ''}</${tag}>`;
+  return `<${tag} class="it ${on ? 'done' : ''} ${o.cls || ''}" ${o.href ? `href="${o.href}"` : `type="button" ${o.a ? `data-a="${o.a}"` : ''}`} ${o.data || ''} ${o.tick != null && o.pressed !== false ? `aria-pressed="${on}"` : ''}>${o.pre || ''}<span class="grow"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${o.go ? `<span class="go">${o.go}</span>` : ''}${o.tick != null ? `<span class="ck">${ICON.tick}</span>` : ''}</${tag}>`;
 }
 
 export const DEF = () => ({
   id: 'settings', type: 'settings', setup: false, name: '', startDate: U.today(), units: 'imperial',
   pin: null, lastBackup: null, remind: { inj: '19:00', Morning: '08:00', Midday: '13:00', Evening: '20:00', Daily: '09:00' },
   meds: [
-    { id: 'inj', kind: 'injection', name: '', conc: null, dose: null, interval: 7, sites: ['L thigh', 'R thigh', 'L ventrogluteal', 'R ventrogluteal'], active: true },
-    { id: 'spiro', kind: 'pill', name: 'Spironolactone', strength: '50 mg', slots: ['Morning', 'Evening'], perDose: 1, stock: null, refillAt: 10, active: true },
-    { id: 'cialis', kind: 'pill', name: 'Cialis (tadalafil)', strength: '5 mg', slots: ['Daily'], perDose: 1, stock: null, refillAt: 7, active: true }
+    { id: 'inj', kind: 'injection', name: '', conc: null, dose: null, interval: 7, sites: ['L thigh', 'R thigh', 'L ventrogluteal', 'R ventrogluteal'], active: true }
   ],
   supplies: [
     { id: 'syr', name: 'Syringes', count: null, perInj: 1 },
@@ -107,7 +105,13 @@ export const DEF = () => ({
 
 // ---------- record access ----------
 export const byDate = (a, b) => ((b.date || '') + (b.time || '')).localeCompare((a.date || '') + (a.time || ''));
-export const L = t => S.recs.filter(r => r.type === t).sort(byDate);
+// Entries of one type, newest first. Kept until something changes, since screens ask for them often.
+let kept = new Map(), keptFrom = null;
+export function L(t) {
+  if (keptFrom !== S.recs) { kept = new Map(); keptFrom = S.recs; }
+  if (!kept.has(t)) kept.set(t, S.recs.filter(r => r.type === t).sort(byDate));
+  return kept.get(t).slice();
+}
 export const find = id => S.recs.find(r => r.id === id);
 export const med = id => S.set.meds.find(m => m.id === id);
 export const injMeds = () => S.set.meds.filter(m => m.kind === 'injection' && m.active !== false);
@@ -121,7 +125,7 @@ export const lu = () => S.set.units === 'metric' ? 'cm' : 'in';
 export const hasSpiro = () => S.set.meds.some(m => /spiro/i.test(m.name) && m.active !== false);
 
 // Dose history for a medicine, oldest first.
-export const regimens = id => S.recs.filter(r => r.type === 'regimen' && r.medId === id).sort((a, b) => a.date.localeCompare(b.date) || (a.at || 0) - (b.at || 0));
+export const regimens = id => L('regimen').filter(r => r.medId === id).sort((a, b) => a.date.localeCompare(b.date) || (a.at || 0) - (b.at || 0));
 // The dose and interval in force on a date. A change set for a future date doesn't apply until then.
 export function doseOn(m, date = U.today()) {
   const rs = regimens(m.id), r = rs.filter(x => x.date <= date).at(-1) || rs[0];
@@ -140,6 +144,13 @@ export function onSchedule(injs) {
   }
   return { ok, n };
 }
+// The shot before a date, for reading a lab result: levels depend on how long ago it was.
+export function sinceShot(date) {
+  const l = L('injection'), p = l.find(r => r.date < date), days = p && U.diff(p.date, date);
+  return p && days <= 60 ? { days, dose: p.doseMg, date: p.date, same: l.some(r => r.date === date), text: `${U.plural(days, 'day')} after a ${p.doseMg ?? '?'} mg shot` } : null;
+}
+// Moving the start date moves the first dose of each injection with it.
+export const startMoves = to => S.set.meds.map(m => regimens(m.id)[0]).filter(r => r && to !== S.set.startDate && r.date === S.set.startDate).map(r => ({ ...r, date: to }));
 export function suggestSite(m) {
   const used = {};
   for (const r of L('injection')) if (r.medId === m.id && !(r.site in used)) used[r.site] = r.date + (r.time || '');
@@ -149,7 +160,7 @@ export function suggestSite(m) {
   return best;
 }
 // Vials in use, first opened first. Ones not opened yet come last.
-export const vials = id => S.recs.filter(r => r.type === 'vial' && r.medId === id && !r.done).sort((a, b) => (a.date || '9').localeCompare(b.date || '9') || (a.at || 0) - (b.at || 0));
+export const vials = id => L('vial').filter(r => r.medId === id && !r.done).sort((a, b) => (a.date || '9').localeCompare(b.date || '9') || (a.at || 0) - (b.at || 0));
 export const expired = v => !!v.exp && v.exp < U.today();
 const holds = (m, v) => { const n = vol(m, doseOn(m).dose, v); return n ? Math.floor((v.remainMl + 1e-6) / n) : 0; };
 // The vial to draw from: the first one with a full dose left, otherwise whatever has something in it.
@@ -184,7 +195,7 @@ export function reschedule(m, from) {
 }
 // Scheduled doses taken between two dates. Doses still to come today don't count as missed.
 export function adherence(m, from, to) {
-  const t = U.today(), logs = S.recs.filter(r => r.type === 'pill' && r.medId === m.id && r.date >= from && r.date <= to);
+  const t = U.today(), logs = L('pill').filter(r => r.medId === m.id && r.date >= from && r.date <= to);
   let due = 0;
   for (let d = from; d <= to && d < t; d = U.add(d, 1)) due += planOn(m, d);
   if (to >= t) due += Math.min(planOn(m, t), logs.filter(r => r.date === t).length);
@@ -220,6 +231,7 @@ export function commit(change) {
     if (c.set) { set = structuredClone(S.set); c.set(set); }
     await DB.write({ put: set ? [...put, set] : put, del, putBlobs: c.putBlobs, delBlobs: c.delBlobs });
     if (del.length) S.recs = S.recs.filter(r => !del.includes(r.id));
+    kept = new Map();
     if (put.length) {
       const at = new Map(S.recs.map((r, i) => [r.id, i]));
       for (const r of put) { if (at.has(r.id)) S.recs[at.get(r.id)] = r; else S.recs.push(r); }
@@ -271,7 +283,7 @@ export function toast(msg, act, fn, ms) {
 
 export const F = {
   text: (n, l, v = '', a = '') => `<label class="f"><span>${l}</span><input name="${n}" value="${esc(v)}" autocomplete="off" ${a}></label>`,
-  num: (n, l, v, a = '') => `<label class="f"><span>${l}</span><input name="${n}" type="number" inputmode="decimal" step="any" value="${v ?? ''}" ${a}></label>`,
+  num: (n, l, v, a = '') => `<label class="f"><span>${l}</span><input name="${n}" type="number" ${/inputmode/.test(a) ? '' : 'inputmode="decimal"'} ${/step/.test(a) ? '' : 'step="any"'} value="${v ?? ''}" ${a}></label>`,
   date: (n, l, v, a = '') => `<label class="f"><span>${l}</span><input name="${n}" type="date" value="${esc(v || '')}" ${a}></label>`,
   time: (n, l, v, a = '') => `<label class="f"><span>${l}</span><input name="${n}" type="time" value="${esc(v || '')}" ${a}></label>`,
   area: (n, l, v = '', a = '') => `<label class="f"><span>${l}</span><textarea name="${n}" ${a}>${esc(v)}</textarea></label>`,
@@ -291,7 +303,34 @@ export const F = {
   chip: (n, val, on, type = 'checkbox', label = val) => `<label class="chip"><input type="${type}" name="${n}" value="${esc(val)}" ${on ? 'checked' : ''}>${esc(label)}</label>`
 };
 
-// Bottom sheet. onSave(formData, form) -> false keeps it open.
+// ---------- drafts ----------
+// What you type is kept as you go, so it survives iPhone closing Bloom while you look something up.
+// One draft for each form: { key: { type, id, med, title, at, vals: [[name, value]] } }
+const DK = 'bloom-drafts';
+export const draftKey = d => [d.type, d.id || 'new', d.med || ''].join(':');
+export function drafts() {
+  try { return Object.values(JSON.parse(localStorage.getItem(DK)) || {}).filter(d => Date.now() - d.at < 7 * 864e5).sort((a, b) => b.at - a.at); } catch { return []; }
+}
+const setDrafts = l => { try { if (l.length) localStorage.setItem(DK, JSON.stringify(Object.fromEntries(l.map(d => [draftKey(d), d])))); else localStorage.removeItem(DK); } catch { } };
+export const clearDraft = d => setDrafts(d ? drafts().filter(x => draftKey(x) !== draftKey(d)) : []);
+const keepDraft = d => setDrafts([d, ...drafts().filter(x => draftKey(x) !== draftKey(d))]);
+let resume = null, keepNow = null; // the draft being reopened; and a way to save the open form's draft at once
+export const resumeWith = (d, open) => { resume = d; try { open(); } finally { resume = null; } };
+document.addEventListener('visibilitychange', () => document.hidden && keepNow?.());
+const typed = f => [...new FormData(f)].filter(([, v]) => typeof v === 'string');
+function fill(f, vals) {
+  const by = {}; for (const [n, v] of vals) (by[n] ||= []).push(v);
+  for (const i of f.elements) {
+    if (!i.name || i.type === 'file') continue;
+    const l = by[i.name] || [];
+    if (i.type === 'radio' || i.type === 'checkbox') { i.checked = l.includes(i.value); if (i.type === 'radio') i.dataset.was = i.checked ? '1' : ''; }
+    else if (l.length) i.value = l[0];
+  }
+  for (const d of $$('details', f)) if ($$('input, textarea', d).some(i => /radio|checkbox/.test(i.type) ? i.checked : i.value)) d.open = true;
+}
+
+// Bottom sheet. onSave(formData, form) -> false keeps it open. o.draft says which form this is, so what's
+// typed can be kept; o.init may return a function that refreshes the form after it's filled in.
 export function sheet(title, body, onSave, o = {}) {
   const d = $('#sheet');
   document.body.append($('#toast'));
@@ -301,11 +340,17 @@ export function sheet(title, body, onSave, o = {}) {
     <div class="shb">${o.big ? `<h1>${esc(title)}</h1>` : ''}${body}${o.del ? `<button type="button" class="btn danger wide" data-del style="margin-top:32px">${o.delLabel || 'Delete'}</button>` : ''}</div>
     ${onSave ? `<footer class="shf"><button class="btn wide" type="submit">${o.saveLabel || 'Save'}</button></footer>` : ''}</form>`;
   const f = d.querySelector('form');
-  let busy = false;
+  let busy = false, was = '', wait;
+  const changed = () => JSON.stringify(typed(f)) !== was;
   const act = async fn => { // one tap at a time; on failure the form stays open with everything in it
     if (busy) return;
     busy = true;
-    try { if (await fn() !== false && d.contains(f)) d.close(); }
+    try {
+      if (await fn() !== false) {
+        if (o.draft) { clearTimeout(wait); keepNow = null; clearDraft(o.draft); }
+        if (d.contains(f)) d.close();
+      }
+    }
     catch (e) { saveFailed(e, true); }
     busy = false;
   };
@@ -315,7 +360,14 @@ export function sheet(title, body, onSave, o = {}) {
     if (!f.checkValidity()) { f.reportValidity(); return; }
     act(() => onSave(new FormData(f), f));
   };
-  d.querySelector('[data-x]').onclick = () => d.close();
+  d.querySelector('[data-x]').onclick = () => {
+    const back = o.draft && changed() ? { ...o.draft, title, at: Date.now(), vals: typed(f) } : null, undo = !back && o.undo?.();
+    clearTimeout(wait); keepNow = null;
+    if (o.draft) clearDraft(o.draft);
+    d.close();
+    if (back) toast('Not saved', 'Undo', () => { keepDraft(back); hooks.reopen(back); });
+    else if (undo) toast('Not saved', 'Undo', undo);
+  };
   if (o.del) d.querySelector('[data-del]').onclick = () => act(o.del);
   f.addEventListener('click', e => {
     const r = e.target;
@@ -325,7 +377,23 @@ export function sheet(title, body, onSave, o = {}) {
   });
   if (!d.open) { d.showModal(); hooks.raise?.(); } // the lock screen stays on top
   d.querySelector('.shb').scrollTop = 0;
-  o.init?.(f, d);
+  const refresh = o.init?.(f, d), redo = () => typeof refresh === 'function' && refresh();
+  keepNow = null;
+  if (o.draft) {
+    was = JSON.stringify(typed(f));
+    const old = resume || drafts().find(x => draftKey(x) === draftKey(o.draft) && Date.now() - x.at < 12 * 36e5);
+    if (old) {
+      fill(f, old.vals); redo();
+      $('.shb', d).insertAdjacentHTML('afterbegin', '<div class="note sm row sb" data-old><span>Picked up where you left off.</span><button type="button" class="lnk" data-fresh>Start over</button></div>');
+      $('[data-fresh]', d).onclick = () => { fill(f, JSON.parse(was)); redo(); clearDraft(old); $('[data-old]', d).hidden = true; };
+    }
+    keepNow = () => {
+      clearTimeout(wait);
+      if (!d.open || !d.contains(f)) return;
+      if (changed()) keepDraft({ ...o.draft, title, at: Date.now(), vals: typed(f) }); else clearDraft(o.draft);
+    };
+    for (const ev of ['input', 'change', 'click']) f.addEventListener(ev, () => { clearTimeout(wait); wait = setTimeout(() => keepNow?.(), 400); });
+  }
   return f;
 }
 // Keep the Save button above the iPhone keyboard.
@@ -359,7 +427,7 @@ export async function shareOrDownload(files) {
 export const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 
 // Set by app.js so modules can redraw without circular imports.
-export const hooks = { render: () => {} };
+export const hooks = { render: () => {}, reopen: () => {} };
 export const rerender = () => hooks.render();
 
 // Callbacks to run once the current view's HTML is in the page (charts, images).

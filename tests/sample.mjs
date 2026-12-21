@@ -21,7 +21,7 @@ export const sample = async ({ co, U }) => {
     const g = x.createLinearGradient(0, 0, 0, 420); g.addColorStop(0, `hsl(${30 + j * 20} 25% ${72 + i * 4}%)`); g.addColorStop(1, `hsl(${20 + j * 15} 22% ${52 + i * 4}%)`); x.fillStyle = g; x.fillRect(0, 0, 315, 420);
     x.fillStyle = 'rgba(60,50,45,.55)'; x.beginPath(); x.arc(157, po === 'face' ? 190 : 120, po === 'face' ? 95 : 42, 0, 7); x.fill(); if (po !== 'face') { x.beginPath(); x.roundRect(105, 170, 104, 260, 40); x.fill(); }
     const thumb = c.toDataURL('image/jpeg', .7), id = 'f' + d + po; add({ type: 'photo', id, date: D(d), pose: po, thumb, w: 315, h: 420, note: '' });
-    blobs.push({ id, mime: 'image/jpeg', buf: await (await fetch(thumb)).arrayBuffer() });
+    blobs.push({ id, mime: 'image/jpeg', buf: Uint8Array.from(atob(thumb.split(',')[1]), q => q.charCodeAt(0)).buffer });
   }
   await co.commit({
     put: out, putBlobs: blobs, set: s => {

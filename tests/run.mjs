@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const at = process.argv.indexOf('--part'), [part, parts] = at > 0 ? process.argv[at + 1].split('/').map(Number) : [1, 1];
-const only = process.argv[2]?.startsWith('-') ? '' : process.argv[2], b = await chromium.launch(), s = await serve(ROOT), tests = {};
+const only = process.argv[2]?.startsWith('-') ? '' : process.argv[2], b = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] }), s = await serve(ROOT), tests = {};
 const T = (n, f) => { if (!only || n.includes(only)) tests[n] = f; };
 const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const breakNext = (p, times, name) => p.evaluate(([times, name]) => {
@@ -69,7 +69,7 @@ T('backup and restore', async () => {
   await breakNext(p, 99, 'QuotaExceededError'); await put('b.json', JSON.stringify({ app: 'bloom', v: 1, at: new Date(), settings: { id: 'settings', setup: true }, records: [{ id: 'new', type: 'first', title: 'n', date: '2026-01-01' }], blobs: [] }));
   const n0 = await ev(p, ({ S }) => S.recs.length);
   await p.click('dialog[open] [type=submit]'); await p.waitForFunction(() => /Nothing was changed/.test(document.querySelector('#toast.show')?.textContent));
-  await breakNext(p, 0); await p.click('[data-x]');
+  await breakNext(p, 0); await p.waitForTimeout(100); await p.click('[data-x]');
   eq('failed restore changes nothing', await ev(p, async ({ DB }) => (await DB.all('records')).length), n0 + 1);
   for (const [n, t] of [['cut short', txt.slice(0, -40)], ['bad photo', txt.replace('data:image', 'dat:image')], ['no settings', JSON.stringify({ app: 'bloom', records: [] })]]) {
     await put('x.json', t); await p.waitForTimeout(150); eq(`${n} file is refused`, await p.locator('dialog[open]').count(), 0);
@@ -77,7 +77,7 @@ T('backup and restore', async () => {
   // full round trip into a new phone, straight from the setup screen
   const q = await open(b, s.url); await q.setInputFiles('#restore', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(txt) });
   await Promise.all([q.waitForEvent('load'), q.click('dialog[open] [type=submit]')]); await q.waitForSelector('.hero h1');
-  eq('everything comes back', await ev(q, async ({ S, DB }) => [S.recs.length, [...new Uint8Array((await DB.get('blobs', 'ph')).buf)], S.set.pin ?? null]), [n0, [1, 2, 3, 250], null]);
+  eq('everything comes back', await ev(q, async ({ S, DB }) => [S.recs.length, [...new Uint8Array((await DB.get('blobs', 'ph')).buf)], S.set.pin ?? null, S.set.lastBackup]), [n0, [1, 2, 3, 250], null, day(0)]);
 });
 T('passcode covers an open entry', async () => {
   const p = await setup(await open(b, s.url, { clock: '2026-12-21T20:00:00' }));
@@ -174,8 +174,8 @@ T('calendar file', async () => {
   check('no line over 75 bytes', t.split('\r\n').every(l => Buffer.byteLength(l) <= 75), ''); eq('events balance', [t.match(/BEGIN:VEVENT/g).length, t.match(/END:VEVENT/g).length].join(), [t.match(/END:VALARM/g).length, t.match(/BEGIN:VALARM/g).length].join());
 });
 T('every button works and every form saves', async () => {
-  const p = await setup(await open(b, s.url)); await ev(p, sample); await p.evaluate(() => { window.print = () => {}; }); p.setDefaultTimeout(3000);
-  const skip = /^(erase|hrun|icsfile|reload|backup|print|pinoff)$/, bad = []; let n = 0;
+  const p = await setup(await open(b, s.url)); await ev(p, sample); p.setDefaultTimeout(3000);
+  const skip = /^(erase|hrun|icsfile|reload|backup|pdf|pinoff)$/, bad = []; let n = 0;
   for (const route of ['today', 'journal', 'photos', 'compare', 'trends', 'more', 'meds', 'labs', 'appts', 'milestones', 'summary', 'health', 'reminders', 'settings']) {
     await go(p, route);
     const keys = await p.evaluate(() => { const seen = new Set(); return [...document.querySelectorAll('#view [data-a]')].map((e, i) => { const r = e.dataset.a === 'edit' ? 'edit:' + (e.querySelector('.ic')?.outerHTML || e.closest('section,details')?.textContent.slice(0, 8)) : e.dataset.a + (e.dataset.f || e.dataset.med || (e.dataset.a === 'med' ? e.dataset.id : '') || ''); if (seen.has(r)) return null; seen.add(r); return [i, r, e.dataset.a]; }).filter(Boolean); });
@@ -233,6 +233,117 @@ T('an interrupted move from the previous version still starts', async () => {
   const w = await serve(version('44e1985')), c = await b.newContext({ serviceWorkers: 'allow' }), p = await c.newPage(); await p.route(/googleapis|gstatic/, r => r.abort());
   await p.goto(w.url); await setup(p); await p.waitForFunction(() => navigator.serviceWorker.controller); await p.waitForTimeout(400);
   w.root = ROOT; w.fail = /core\.js|sw\.js/; await p.reload(); await p.waitForTimeout(700); w.fail = null; await p.reload(); await p.waitForSelector('.hero h1', { timeout: 5000 }); check('starts', true); w.close();
+});
+T('protected backup', async () => {
+  const p = await setup(await open(b, s.url)); await ev(p, ({ co, U }) => co.commit({ put: [{ type: 'photo', id: 'ph', date: U.today(), pose: 'front', thumb: '' }, { type: 'first', id: 'f', date: U.today(), title: 'SECRET words' }], putBlobs: [{ id: 'ph', mime: 'image/jpeg', buf: new Uint8Array([9, 8, 7]).buffer }] }));
+  const txt = await p.evaluate(async () => (await (await import('./app/backup.js')).makeBackup('correct horse')).file.text());
+  check('nothing readable in the file', !/SECRET|Test med|front/.test(txt) && !txt.includes(Buffer.from([9, 8, 7]).toString('base64')), txt.slice(0, 300));
+  const q = await open(b, s.url); await q.setInputFiles('#restore', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(txt) });
+  await q.waitForSelector('[name=pw]'); await q.fill('[name=pw]', 'wrong'); await q.click('dialog[open] [type=submit]'); await q.waitForFunction(() => /doesn't open/.test(document.querySelector('#toast.show')?.textContent)); eq('wrong password changes nothing', await q.locator('#setupf').count(), 1);
+  await q.fill('[name=pw]', 'correct horse'); await q.click('dialog[open] [type=submit]'); await q.waitForSelector('dialog[open] :text("Restore backup")');
+  await Promise.all([q.waitForEvent('load'), q.click('dialog[open] [type=submit]')]); await q.waitForSelector('.hero h1');
+  eq('right password brings it all back', await ev(q, async ({ co, DB }) => [co.find('f').title, [...new Uint8Array((await DB.get('blobs', 'ph')).buf)]]), ['SECRET words', [9, 8, 7]]);
+});
+T('big and older backups', async () => {
+  const p = await setup(await open(b, s.url));
+  eq('photos that cross the reading blocks', await p.evaluate(async () => {
+    const { readBackup } = await import('./app/backup.js'), mk = (n, c) => c.repeat(n), note = 'tricky ,"blobs":[ "} text é 日本';
+    const ph = [['a', 1048576 - 300], ['b', 40], ['c', 3e6], ['d', 1048570], ['e', 0]].map(([id, n]) => ({ id, mime: 'image/jpeg', data: 'data:image/jpeg;base64,' + mk(n - n % 4, 'A') }));
+    const f = new File([JSON.stringify({ app: 'bloom', v: 2, at: 'x', settings: { id: 'settings' }, records: [{ id: 'n', type: 'first', title: note }], blobs: ph })], 'x'), got = [], r = await readBackup(f, b => { got.push(b.id + (b.data.length - 23)); });
+    return [got.join() === ph.map(x => x.id + (x.data.length - 23)).join(), r.records[0].title === note, r.n];
+  }), [true, true, 5]);
+  await ev(p, ({ co, U }) => co.commit({ put: [{ type: 'photo', id: 'mine', date: U.today(), pose: 'front', thumb: '' }], putBlobs: [{ id: 'mine', mime: 'image/jpeg', buf: new ArrayBuffer(4) }] }));
+  const one = { app: 'bloom', v: 1, at: '2026-01-02', settings: { id: 'settings', setup: true, name: 'Old', startDate: '2026-01-01', meds: [] }, records: [{ id: 'a', type: 'photo', date: '2026-01-01', pose: 'front', thumb: '" onerror="window.bad=1' }], blobs: [{ id: 'a', mime: 'image/jpeg', data: 'data:image/jpeg;base64,AQID' }, { id: 'b', mime: 'image/jpeg', data: 'data:image/jpeg;base64,AQID' }] };
+  // storage fails after the first photo went in: everything stays as it was
+  await go(p, 'settings'); await p.setInputFiles('#restore', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(one)) }); await p.waitForSelector('dialog[open] :text("Restore backup")');
+  await p.evaluate(() => { const o = IDBDatabase.prototype.transaction; let n = 0; window._put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (v) { if (this.name === 'blobs' && ++n === 2) throw new DOMException('full', 'QuotaExceededError'); return window._put.apply(this, arguments); }; });
+  await p.click('dialog[open] [type=submit]'); await p.waitForFunction(() => /out of storage space.*Nothing was changed/.test(document.querySelector('#toast.show')?.textContent), null, { timeout: 8000 });
+  eq('a restore that stops half-way leaves no trace', await ev(p, async ({ DB, S }) => [await DB.keys('blobs'), S.recs.some(r => r.id === 'mine')]), [['mine'], true]);
+  await p.evaluate(() => { IDBObjectStore.prototype.put = window._put; }); await Promise.all([p.waitForEvent('load'), p.click('dialog[open] [type=submit]')]); await p.waitForSelector('.hero h1'); await go(p, 'photos'); await p.waitForTimeout(100);
+  eq('first-version file restores, and code hidden in it is dropped', await ev(p, async ({ DB, S }) => [S.set.name, (await DB.keys('blobs')).sort(), S.recs.length, window.bad ?? null]), ['Old', ['a', 'b'], 1, null]);
+});
+T('what you type is kept', async () => {
+  const p = await setup(await open(b, s.url)); p.setDefaultTimeout(4000); const first = d => p.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('bloom-drafts') || '{}')).length);
+  await p.click('[data-a=checkin]'); await p.fill('[name=note]', 'half a thought'); await p.click('[data-k=mood] label:nth-child(4)'); await hide(p, true); eq('kept the moment Bloom is hidden', await first(), 1);
+  await p.reload(); await p.waitForSelector('dialog[open] [name=note]'); eq('comes back by itself', [await p.inputValue('[name=note]'), await p.isChecked('[name=s_mood][value="4"]')], ['half a thought', true]);
+  await p.click('[data-x]'); eq('cancel lets it go', await first(), 0); await p.click('#toast button'); eq('undo brings it back', await p.inputValue('[name=note]'), 'half a thought');
+  await p.click('[data-fresh]'); eq('start over clears it', [await p.inputValue('[name=note]'), await p.locator('[name=s_mood]:checked').count()], ['', 0]);
+  await p.fill('[name=note]', 'done'); await p.waitForTimeout(500); await p.click('dialog[open] [type=submit]'); await saved(p); eq('saving clears it', [await first(), await ev(p, ({ co }) => co.L('checkin')[0].note)], [0, 'done']);
+  await p.click('.flower'); await p.fill('[name=notes]', 'later'); await p.goto(s.url + 'manifest.webmanifest'); await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('bloom-drafts')); for (const k in d) d[k].at -= 36e5; localStorage.setItem('bloom-drafts', JSON.stringify(d)); });
+  await p.goto(s.url); await p.waitForSelector('.hero'); eq('not pushed at you hours later', await p.locator('dialog[open]').count(), 0); await p.click('[data-a=draft]'); eq('an older one waits on Today', await p.inputValue('[name=notes]'), 'later');
+  await p.click('[data-x]'); await p.waitForTimeout(100); await p.click('.flower'); await p.click('[data-x]'); eq('nothing typed, nothing kept', await first(), 0);
+});
+T('shot warnings', async () => {
+  const p = await setup(await open(b, s.url), { start: day(-10) }), warn = async () => (await p.isHidden('#fwarn')) ? '' : p.textContent('#fwarn');
+  await p.click('.flower'); eq('quiet when all is usual', await warn(), ''); await p.fill('[name=dose]', '25'); check('ten times the dose', /set to 2\.5 mg, and this says 25 mg/.test(await warn()), await warn()); await p.fill('[name=dose]', '2.5'); eq('quiet again', await warn(), '');
+  await p.fill('[name=date]', day(-3)); await p.click('dialog [type=submit]'); await saved(p); await p.click('.flower'); check('too soon', /already logged a shot 3 days before/.test(await warn()), await warn()); await p.fill('[name=date]', day(-3)); check('same day', /on this day/.test(await warn()), await warn());
+  await p.click('[data-x]'); await go(p, 'journal'); await p.click('.ent:has-text("Shot")'); eq('no warning when only editing', await warn(), '');
+});
+T('pills for a past day', async () => {
+  const p = await setup(await open(b, s.url), { start: day(-10) });
+  await ev(p, ({ co, U }) => co.saveSet(d => { d.meds.push({ id: 'z', kind: 'pill', name: 'Pill Z', slots: ['Daily'], perDose: 1, stock: 10, active: true, sched: [{ from: U.add(U.today(), -5), n: 1, days: null, off: false }] }); })); await go(p, 'more'); await go(p, 'today');
+  await p.click('[data-a=pillday]'); await p.click('[data-p=z]'); await p.waitForSelector('[data-p=z][aria-pressed=true]'); await p.fill('[name=date]', day(-2)); await p.waitForSelector('[data-p=z][aria-pressed=false]'); await p.click('[data-p=z]'); await p.waitForSelector('[data-p=z][aria-pressed=true]'); await p.fill('[name=date]', day(-9)); check('none were due before it started', /No pills were due/.test(await p.textContent('#pd')), '');
+  await p.click('[data-x]'); eq('logged on their own days', await ev(p, ({ co }) => [co.L('pill').map(r => r.date), co.med('z').stock]), [[day(-1), day(-2)], 8]); eq('the nudge goes away', await p.locator('[data-a=pillday]').count(), 0);
+});
+T('first shot on another day', async () => {
+  const p = await setup(await open(b, s.url), { start: day(-2) }); await p.click('.flower'); await p.click('dialog [type=submit]'); await saved(p);
+  await p.click('[data-a=startfix]'); await p.click('dialog [type=submit]'); await saved(p); eq('Day 1 and the first dose move together', [await p.textContent('.hero h1'), await ev(p, ({ co, S }) => [S.set.startDate, co.regimens('inj')[0].date])], ['Day 1', [day(0), day(0)]]);
+});
+T('lab timing', async () => {
+  const p = await setup(await open(b, s.url), { start: day(-20) }); await ev(p, ({ co }, [a, z]) => co.commit({ put: [a, z].map(d => ({ type: 'injection', date: d, medId: 'inj', doseMg: 2.5, volMl: .25, site: 'L thigh', reactions: [] })) }), [day(-14), day(-7)]);
+  await go(p, 'labs'); await p.click('[data-a=labadd]'); await p.fill('[name=date]', day(-7)); check('counts from the shot before', /7 days after a 2\.5 mg shot.*day of another/i.test(await p.textContent('#lwhen')), await p.textContent('#lwhen')); eq('suggests trough', await p.inputValue('[name=timing]'), 'trough');
+  await p.fill('[name=date]', day(-6)); eq('suggests peak', await p.inputValue('[name=timing]'), 'peak'); await p.fill('[name=date]', day(-25)); check('baseline', /baseline/.test(await p.textContent('#lwhen')) && await p.inputValue('[name=timing]') === '', '');
+  await p.fill('[name=date]', day(-6)); await p.fill('[name=l_k]', '4.5'); await p.click('dialog [type=submit]'); await saved(p); check('shown with the result', /1 day after a 2\.5 mg shot, peak/i.test(await p.textContent('#view')), '');
+});
+T('imported files are cleaned', async () => {
+  const p = await setup(await open(b, s.url)), bad = '"><img src=x onerror=window.bad=1>';
+  await go(p, 'more'); await p.setInputFiles('#importfile', { name: 'i.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'bloom-import', labs: [{ k: 'zz' + bad, l: 'Test ' + bad, u: bad, lo: bad }], meds: [{ kind: 'pill', name: 'M ' + bad, strength: bad, slots: [bad] }], records: [{ type: 'lab', id: 'x' + bad, date: '2026-01-02', vals: { k: bad, ['q' + bad]: 4 } }, { type: 'injection', date: '2026-01-03', doseMg: bad, site: bad, reactions: [bad] }, { type: 'checkin', date: '2026-01-04', scales: { mood: bad }, weight: '180', win: bad }, null, 7, { type: 'settings', id: 'settings' }] })) });
+  await p.click('dialog [type=submit]'); await saved(p); for (const r of ['today', 'journal', 'trends', 'labs', 'meds', 'summary']) { await go(p, r); await p.waitForTimeout(60); } await go(p, 'journal'); for (const t of ['injection', 'checkin', 'lab']) { await p.click(`[data-f=${t}]`); await p.click('#jlist .ent'); await p.click('[data-x]'); }
+  eq('no code runs and numbers are numbers', await ev(p, ({ co }) => [window.bad ?? null, co.L('checkin')[0].weight, co.L('injection')[0].doseMg]), [null, 180, null]); eq('no page errors', p.errs.filter(e => !/ERR_|404/.test(e)), []);
+  const q = await open(b, s.url); await q.click('#addpill'); await q.fill('[name=pn0]', 'Pill A'); await q.fill('[name=ps0]', '5 mg'); await q.click('#addpill'); await q.selectOption('[name=pf1]', '2'); await q.fill('[name=pn1]', 'Pill B'); await q.click('#addpill'); await setup(q);
+  eq('setup adds the pills you name', await ev(q, ({ S }) => S.set.meds.slice(1).map(m => [m.name, m.strength, m.slots.length])), [['Pill A', '5 mg', 1], ['Pill B', '', 2]]);
+});
+T('journal search', async () => {
+  const p = await setup(await open(b, s.url)); await ev(p, sample); await go(p, 'journal'); const n = async q => { await p.fill('#jq', q); await p.waitForTimeout(200); return p.locator('#jlist .ent').count(); };
+  const all = await n(''), slept = await n('slept badly'); check('finds words in notes', slept > 2 && slept < 10, slept); check('all words must match', await n('slept bruise') === 0 && /Nothing matches/.test(await p.textContent('#jlist')), ''); check('finds sites, symptoms and labs', await n('left thigh') > 1 && await n('headache') > 1 && await n('potassium') === 2, '');
+  await p.fill('#jq', 'headache'); await p.waitForTimeout(200); await p.click('#jlist .ent'); await p.click('dialog [type=submit]'); await saved(p); eq('stays put after an edit', await p.inputValue('#jq'), 'headache'); await go(p, 'today'); await go(p, 'journal'); eq('starts fresh next time', [await p.inputValue('#jq'), await p.locator('#jlist .ent').count() >= all], ['', true]);
+});
+T('pattern between shots', async () => {
+  const run = async f => { const p = await setup(await open(b, s.url), { start: day(-70) }); await ev(p, async ({ co, U }, src) => { const f = eval(src), t = U.today(), out = []; for (let d = 70; d >= 1; d--) { if (d % 7 === 0) out.push({ type: 'injection', date: U.add(t, -d), medId: 'inj', doseMg: 2.5, site: 'L thigh' }); out.push({ type: 'checkin', date: U.add(t, -d), scales: { mood: f(7 - (d % 7 || 7), d) } }); } await co.commit({ put: out }); }, f.toString()); await go(p, 'trends'); return p.textContent('#view'); };
+  const [a, z] = await Promise.all([run((k, d) => (k === 2 ? 5 : k === 6 ? 2 : 3) + (d % 5 === 0 ? -1 : 0)), run((k, d) => 1 + (d * 7919 % 13) % 5)]);
+  check('a real one is described', /Your mood is usually highest 2 days after a shot \(4\.\d\) and lowest 6 days after a shot/.test(a), a.match(/Between shots.{0,160}/)?.[0]); check('noise is called noise', /No clear pattern so far/.test(z), z.match(/Between shots.{0,160}/)?.[0]);
+});
+T('PDF summary', async () => {
+  const p = await setup(await open(b, s.url)); await ev(p, sample); await ev(p, ({ co }) => co.put({ type: 'question', date: '2026-01-01', text: 'Łódź and 日本?', done: false })); await go(p, 'summary');
+  const pdf = Buffer.from(await p.evaluate(async () => { const f = (await import('./app/summary.js')).summaryPdf(); return btoa([...new Uint8Array(await f.arrayBuffer())].map(c => String.fromCharCode(c)).join('')); }), 'base64').toString('latin1');
+  const at = +pdf.match(/startxref\n(\d+)/)[1], rows = pdf.slice(at).split('\n').slice(3).filter(l => / n $/.test(l)); eq('every part is where the index says', rows.map((l, i) => pdf.startsWith(`${i + 1} 0 obj`, +l.slice(0, 10))).filter(x => !x).length, 0); check('has pages', +pdf.match(/\/Count (\d+)/)[1] >= 2, '');
+  const text = [...pdf.matchAll(/<([0-9a-f]+)> Tj/g)].map(m => Buffer.from(m[1], 'hex').toString('latin1')); check('real text, with labs and medicines', ['Summary for Sam', 'Injection A', '142', 'before starting', 'Page 1 of 3'].every(t => text.includes(t)), text.slice(0, 40)); eq('other alphabets become a picture', (pdf.match(/\/DCTDecode/g) || []).length, 1);
+});
+T('camera with a guide', async () => {
+  const p = await setup(await open(b, s.url)); await ev(p, sample); await go(p, 'photos'); await p.click('[data-a=shoot]'); await p.click('[data-slot=front]'); await p.waitForFunction(() => document.querySelector('#cam video')?.videoWidth > 0);
+  check('last photo on top', /^blob:/.test(await p.getAttribute('#cam .ghost', 'src')), ''); await p.click('[data-c=go]'); await p.click('[data-c=again]'); await p.click('[data-c=go]'); await p.click('[data-c=use]'); await p.waitForSelector('#cam', { state: 'detached' }); await p.waitForFunction(() => /url/.test(document.querySelector('[data-slot=front]').style.background));
+  await p.click('dialog[open] [type=submit]'); await saved(p); const [w, h, live] = await ev(p, async ({ co, DB }) => { const r = co.L('photo').find(x => x.pose === 'front'); return [r.w, r.h, !!(await DB.get('blobs', r.id)).buf.byteLength]; }); check('saved upright, 3 by 4', live && Math.abs(w / h - .75) < .01, [w, h]);
+  await p.click('[data-a=shoot]'); await p.click('[data-slot=left]'); await p.waitForSelector('#cam'); await p.setInputFiles('#cam input[type=file]', { name: 'x.png', mimeType: 'image/png', buffer: readFileSync(ROOT + 'icons/icon-192.png') }); await p.waitForSelector('#cam', { state: 'detached' }); await p.waitForTimeout(200); await p.click('[data-x]'); await p.click('#toast button'); check('cancelled photos can be undone', /url/.test(await p.getAttribute('[data-slot=left]', 'style')), '');
+  await p.evaluate(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('x', 'NotAllowedError')); }); await p.click('[data-slot=back]'); await p.waitForSelector('#cam .msg:not([hidden])'); check('says what to do when blocked', /iPhone Settings/.test(await p.textContent('#cam .msg')), ''); await p.click('[data-c=x]'); eq('closes', await p.locator('#cam').count(), 0);
+});
+T('nothing can be sent out', async () => {
+  const p = await open(b, s.url, { bypassCSP: false, acceptDownloads: true }); await p.addInitScript(() => { window.viol = []; document.addEventListener('securitypolicyviolation', e => window.viol.push(e.violatedDirective + ' ' + e.blockedURI)); }); await p.reload(); await p.waitForSelector('#setupf'); await setup(p);
+  await p.evaluate(`(async () => { const co = await import('./app/core.js'), U = await import('./app/util.js'); await (${sample.toString()})({ co, U }); })()`);
+  for (const r of ['today', 'journal', 'photos', 'compare', 'trends', 'more', 'meds', 'labs', 'summary', 'reminders', 'settings', 'health']) { await go(p, r); await p.waitForTimeout(40); } await go(p, 'photos'); await p.click('[data-a=photo]'); await p.waitForTimeout(100); await p.click('[data-x]'); await p.click('[data-a=shoot]'); await p.click('[data-slot=front]'); await p.waitForTimeout(500); await p.click('[data-c=go]'); await p.click('[data-c=use]'); await p.waitForTimeout(200); await p.click('[data-x]');
+  await p.evaluate(() => { navigator.canShare = () => false; }); await go(p, 'summary'); await Promise.all([p.waitForEvent('download'), p.click('[data-a=pdf]')]); await go(p, 'settings'); await p.click('[data-a=backup]'); await p.waitForSelector('#bsave'); await Promise.all([p.waitForEvent('download'), p.click('#bsave')]);
+  eq('the app itself never trips the rules', [await p.evaluate(() => window.viol), p.errs], [[], []]);
+  eq('requests, pictures and forms to anywhere else are refused', await p.evaluate(async () => { const f = await fetch('http://127.0.0.1:9/x').then(() => 'sent', () => 'blocked'), i = await new Promise(r => { const x = new Image(); x.onload = () => r('sent'); x.onerror = () => r('blocked'); x.src = 'http://127.0.0.1:9/x.png'; }); await new Promise(r => setTimeout(r, 50)); return [f, i, window.viol.length]; }), ['blocked', 'blocked', 2]);
+});
+T('keeps your place', async () => {
+  const p = await setup(await open(b, s.url)); await ev(p, sample); await go(p, 'more'); await go(p, 'today'); const on = () => p.evaluate(() => { const e = document.activeElement; return e.dataset.med || e.dataset.a || e.id || e.tagName; });
+  eq('a new screen starts at its heading', await on(), 'H1'); await p.click('[data-med=p2]'); await p.waitForSelector('[data-med=p2][aria-pressed=true]'); eq('ticking a pill stays on it', await on(), 'p2'); await p.click('[data-a=checkin]'); await p.click('dialog [type=submit]'); await saved(p); await p.waitForTimeout(50); eq('closing a form goes back to what opened it', await on(), 'checkin');
+  eq('one tab is marked as current', await p.evaluate(() => [...document.querySelectorAll('[aria-current=page]')].map(e => e.dataset.tab)), ['today']); eq('no outline after a tap', await p.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), 'none'); await p.keyboard.press('Tab'); eq('outline for keyboards', await p.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), 'solid');
+});
+T('large text and small screens', async () => {
+  const bad = []; for (const [w, px] of [[320, 24], [390, 24], [320, 16]]) { const p = await setup(await open(b, s.url, { viewport: { width: w, height: 700 } })); await ev(p, sample); await p.evaluate(x => { document.documentElement.style.fontSize = x + 'px'; }, px);
+    const wide = async n => { const o = await p.evaluate(() => { const v = document.querySelector('#sheet').open ? document.querySelector('#sheet .shb') : document.documentElement; return v.scrollWidth - v.clientWidth; }); if (o > 0) bad.push([n, w, px, o]); };
+    for (const r of ['today', 'journal', 'photos', 'compare', 'trends', 'more', 'meds', 'labs', 'appts', 'milestones', 'summary', 'reminders', 'settings', 'health']) { await go(p, r); await wide(r); } await go(p, 'today'); for (const q of ['inj', 'checkin', 'weekly', 'shoot', 'lab', 'appt', 'question', 'first']) { await p.click('[data-a=add]'); await p.click(`[data-q=${q}]`); await wide(q); await p.click('[data-x]'); } }
+  eq('nothing runs off the side', bad, []);
 });
 
 const t0 = Date.now(), names = Object.keys(tests).filter((_, i) => i % parts === part - 1);

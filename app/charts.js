@@ -4,20 +4,22 @@ import { esc } from './util.js';
 
 const DAY = 864e5;
 const short = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+// Chart text grows with the iPhone text size, up to a point.
+const zoom = () => Math.min(1.3, (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16);
 const num = v => Math.abs(v) >= 100 ? String(Math.round(v)) : String(+v.toFixed(1));
 
 // o: { series: [{ pts: [[ms, v]], raw: [[ms, v]], dash, name }], x0, x1, min, max, ticks: [[v, label]], band, shots: [ms], start, step, fmt, unit, label }
 export function lineChart(el, o) {
   const all = o.series.flatMap(s => [...s.pts, ...(s.raw || [])]);
   if (!all.length) { el.innerHTML = `<p class="empty">${esc(o.empty || 'Nothing here yet.')}</p>`; return; }
-  const W = Math.max(240, el.clientWidth || 320), H = 216, B = o.shots ? 52 : 28, T = o.ticks ? 24 : 14, f = o.fmt || num;
+  const W = Math.max(240, el.clientWidth || 320), z = zoom(), H = 216, B = o.shots ? 36 + 16 * z : 12 + 16 * z, T = o.ticks ? 8 + 16 * z : 14, f = o.fmt || num;
   let x0 = o.x0 ?? Math.min(...all.map(p => p[0])), x1 = o.x1 ?? Math.max(...all.map(p => p[0]));
   if (x1 - x0 < 6 * DAY) x0 = x1 - 6 * DAY;
   const ys = all.map(p => p[1]).concat((o.band || []).filter(v => v != null));
   let y0 = o.min ?? Math.min(...ys), y1 = o.max ?? Math.max(...ys);
   if (o.min == null) { const pad = (y1 - y0) * .14 || Math.max(1, Math.abs(y1) * .02); y0 -= pad; y1 += pad; }
   const ticks = o.ticks || [0, 1, 2, 3].map(i => { const v = y0 + (y1 - y0) * (i + .35) / 3.7; return [v, f(v)]; });
-  const L = o.ticks ? 4 : 8 + Math.max(...ticks.map(t => t[1].length)) * 7.4, R = W - 10;
+  const L = o.ticks ? 4 : 8 + Math.max(...ticks.map(t => t[1].length)) * 7.4 * z, R = W - 10;
   const X = t => L + (t - x0) / (x1 - x0) * (R - L), Y = v => T + (y1 - v) / (y1 - y0) * (H - T - B);
   let g = '', words = ''; // words are drawn last, so they stay readable over the line
   if (o.band && (o.band[0] != null || o.band[1] != null)) {
@@ -30,9 +32,9 @@ export function lineChart(el, o) {
   }
   if (o.start > x0 + DAY && o.start < x1) g += `<line x1="${X(o.start)}" x2="${X(o.start)}" y1="${T}" y2="${H - B}" stroke="var(--edge)" stroke-dasharray="3 4"/>`, words += `<text x="${X(o.start) + 6}" y="${T + 14}">Day 1</text>`;
   g += `<text x="${L}" y="${H - 4}">${short(x0)}</text><text x="${W}" y="${H - 4}" text-anchor="end">${x1 >= Date.now() - DAY ? 'Today' : short(x1)}</text>`;
-  if (R - L > 230) g += `<text x="${(L + R) / 2}" y="${H - 4}" text-anchor="middle">${short((x0 + x1) / 2)}</text>`;
+  if (R - L > 230 * z) g += `<text x="${(L + R) / 2}" y="${H - 4}" text-anchor="middle">${short((x0 + x1) / 2)}</text>`;
   // shots: small petals along the bottom
-  const sh = (o.shots || []).filter(t => t >= x0 && t <= x1), sy = H - 32;
+  const sh = (o.shots || []).filter(t => t >= x0 && t <= x1), sy = H - 16 - 16 * z;
   if (o.shots) {
     g += sh.map(t => `<path d="M${X(t).toFixed(1)},${sy + 6}q-6,-7 0,-13q6,6 0,13Z" fill="var(--rose)"/>`).join('');
   }
@@ -41,13 +43,13 @@ export function lineChart(el, o) {
     const pts = [...s.pts].sort((a, b) => a[0] - b[0]); if (!pts.length) continue;
     const end = pts.at(-1);
     if (!i && !o.step && o.series.length === 1 && pts.length > 1) g += `<path d="${path(pts)}L${X(end[0]).toFixed(1)},${H - B}L${X(pts[0][0]).toFixed(1)},${H - B}Z" fill="var(--act)" opacity=".07"/>`;
-    if (s.raw) g += s.raw.map(p => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="2.4" fill="var(--act)" opacity=".28"/>`).join('');
+    if (s.raw && !s.faint) g += s.raw.map(p => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="2.4" fill="var(--act)" opacity=".28"/>`).join('');
     g += `<path d="${path(pts)}" fill="none" stroke="var(--act)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" ${s.dash ? 'stroke-dasharray="2 7"' : ''}/>`;
     if (!s.raw && pts.length < 25 && !o.step) g += pts.slice(0, -1).map(p => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="4" fill="var(--act)" stroke="var(--bg)" stroke-width="2"/>`).join('');
     g += `<circle cx="${X(end[0])}" cy="${Y(end[1])}" r="6" fill="var(--act)" stroke="var(--bg)" stroke-width="2.5"/>`;
     if (s.name) words += `<text x="${L + 4}" y="${Y(pts[0][1]) - 9}">${esc(s.name)}</text>`;
   }
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(o.label || 'Chart')}">${g}${words}<g class="cur" visibility="hidden"><line y1="${T}" y2="${H - B}" stroke="var(--ink)" stroke-width="1.5"/></g></svg><div class="tip" hidden></div>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" style="font-size:${13 * z}px" role="img" aria-label="${esc(o.label || 'Chart')}">${g}${words}<g class="cur" visibility="hidden"><line y1="${T}" y2="${H - B}" stroke="var(--ink)" stroke-width="1.5"/></g></svg><div class="tip" hidden></div>`;
 
   // reading a day
   const main = [...(o.series[0].raw || o.series[0].pts)].sort((a, b) => a[0] - b[0]), cur = el.querySelector('.cur'), tip = el.querySelector('.tip');
@@ -70,8 +72,22 @@ export function lineChart(el, o) {
 // A small line with no axes, for the list under the main chart.
 export function spark(el, pts, { x0, x1, step, min, max }) {
   const W = el.clientWidth, H = 34; if (!W || !pts.length) return;
+  if (pts.length > W) { const k = Math.ceil(pts.length / W); pts = pts.filter((_, i) => (pts.length - 1 - i) % k === 0); } // no finer than the screen
   let lo = min ?? Math.min(...pts.map(p => p[1])), hi = max ?? Math.max(...pts.map(p => p[1])); if (hi === lo) { lo -= 1; hi += 1; }
   const X = t => 3 + (t - x0) / (x1 - x0 || 1) * (W - 8), Y = v => 5 + (hi - v) / (hi - lo) * (H - 10), e = pts.at(-1);
   const d = pts.map((p, i) => i ? (step ? `H${X(p[0]).toFixed(1)}V${Y(p[1]).toFixed(1)}` : `L${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`) : `M${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
   el.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true"><path d="${d}" fill="none" stroke="var(--act)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(e[0])}" cy="${Y(e[1])}" r="3.6" fill="var(--act)"/></svg>`;
+}
+
+// The average for each day since a shot. Day 0 is the shot itself, marked with a petal.
+export function cycleChart(el, { av, hi, lo, span, min, max, fmt, label }) {
+  if (!el) return;
+  const W = Math.max(240, el.clientWidth), z = zoom(), H = 100 + 20 * z, T = 22 * z, B = 24 * z, n = av.length, pad = 22;
+  let a = Math.min(...av), b = Math.max(...av); const grow = Math.max(0, span - (b - a)) / 2; a -= grow; b += grow;
+  if (min) { if (a < min) { b += min - a; a = min; } if (b > max) { a -= b - max; b = max; } }
+  const X = i => pad + i * (W - 2 * pad) / (n - 1), Y = v => T + (b - v) / (b - a || 1) * (H - T - B - 8), p = av.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`);
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" style="font-size:${13 * z}px" role="img" aria-label="${esc(label)}"><line x1="0" x2="${W}" y1="${H - B}" y2="${H - B}" class="g"/>
+    <polyline points="${p.join(' ')}" fill="none" stroke="var(--act)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+    ${av.map((v, i) => `<circle cx="${X(i)}" cy="${Y(v)}" r="${i === hi || i === lo ? 6 : 4}" fill="var(--act)" stroke="var(--bg)" stroke-width="2"/>${i === hi || i === lo ? `<text x="${X(i)}" y="${Y(v) + (i === hi ? -11 : 11 + 11 * z)}" text-anchor="middle" class="v">${esc(fmt(v))}</text>` : ''}
+      ${i ? `<text x="${X(i)}" y="${H - 5}" text-anchor="middle">${i}</text>` : `<path d="M${X(0)},${H - 4}q-6,-7 0,-14q6,7 0,14Z" fill="var(--rose)"/>`}`).join('')}</svg>`;
 }

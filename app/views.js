@@ -1,8 +1,8 @@
 // Main screens: Today, Journal, Photos, Compare, Trends.
 import * as U from './util.js';
-import { lineChart, spark } from './charts.js';
+import { lineChart, spark, cycleChart } from './charts.js';
 import {
-  S, L, med, injMeds, pillMeds, vol, doseOn, regimens, nextDue, lastInj, suggestSite, siteName, activeVial, vials, expired, dosesLeft, pillDaysLeft, onSchedule, adherence, milestones, poseName, POSES,
+  S, L, med, injMeds, pillMeds, vol, doseOn, regimens, nextDue, lastInj, suggestSite, siteName, activeVial, vials, expired, dosesLeft, pillDaysLeft, planOn, drafts, draftKey, onSchedule, adherence, milestones, poseName, POSES,
   LEVELS, ICON, item, top, wu, lu, standalone, blobUrl, after, rerender, weekly, dueOn, nextDueDay
 } from './core.js';
 const { $, $$, esc } = U;
@@ -15,8 +15,11 @@ const greet = () => {
 // Things that need doing something about. Everything routine lives in the lists instead.
 function alerts() {
   const s = S.set, t = U.today(), out = [], add = (h, p, o) => out.push({ h, p, ...o });
+  for (const d of drafts()) add(`Unfinished: ${d.title}`, 'What you typed is still here.', { a: 'draft', data: `data-k="${esc(draftKey(d))}"`, go: 'Continue' });
   if (S.ui.update) add('A new version of Bloom is ready', 'Takes a second. Your entries stay as they are.', { a: 'update', go: 'Update' });
   if (!standalone()) add('Add Bloom to your Home Screen', 'In Safari, tap Share, then "Add to Home Screen". Bloom opens full screen, and iPhone keeps your journal safe from Safari\'s automatic cleanup.', {});
+  const first = L('injection').at(-1)?.date;
+  if (first && first !== s.startDate && !s.keepStart && Math.abs(U.diff(first, s.startDate)) <= 14) add('Which day is Day 1?', `Your first shot is logged on ${U.fmt(first)}, and your start date says ${U.fmt(s.startDate)}.`, { a: 'startfix', go: 'Choose' });
   for (const m of injMeds()) {
     const n = dosesLeft(m);
     if (n != null && n <= 2) add(n === 0 ? `${m.name}: no full dose left` : `${m.name}: ${U.plural(n, 'dose')} left`, 'Time to ask for a refill or open a new vial.', { href: '#meds' });
@@ -24,7 +27,7 @@ function alerts() {
   }
   for (const m of pillMeds()) { const d = pillDaysLeft(m); if (d != null && d <= (m.refillAt ?? 7)) add(`${m.name}: about ${U.plural(d, 'day')} left`, 'Time to ask for a refill.', { href: '#meds' }); }
   for (const x of s.supplies) if (x.count != null && x.count < (x.perInj || 1) * 3) add(`${x.name}: ${x.count} left`, 'Running low.', { href: '#meds' });
-  if (S.recs.length >= 8 && (!s.lastBackup || U.diff(s.lastBackup, t) >= 14)) add('Back up your journal', s.lastBackup ? `Last backup ${U.fmt(s.lastBackup)}.` : 'It only lives on this phone. Save a copy to iCloud Drive.', { href: '#settings' });
+  if (S.recs.length >= 8 && U.diff(s.startDate, t) > 3 && (!s.lastBackup || U.diff(s.lastBackup, t) >= 14)) add('Back up your journal', s.lastBackup ? `Last backup ${U.fmt(s.lastBackup)}.` : 'It only lives on this phone. Save a copy to iCloud Drive.', { href: '#settings' });
   return out;
 }
 
@@ -64,7 +67,7 @@ export function vToday() {
     if (x.today) list.push([true, item(name, `${x.last.volMl ? `${x.last.volMl} mL, ` : ''}${esc(siteName(x.last.site))}`, { a: 'edit', data: `data-id="${x.last.id}"`, tick: true, pressed: false })]);
     else if (x.dd <= 0 && n >= 0) list.push([false, item(x.dd < 0 ? `${name} from ${dayName(x.due)}` : `${name} due today`, `${esc(x.amount)}, ${esc(x.site)}`, { a: 'inj', data: `data-med="${x.m.id}"`, go: 'Log' })]);
   }
-  const pills = pillMeds(), taken = m => S.recs.filter(r => r.type === 'pill' && r.date === t && r.medId === m.id), tick = S.ui.ticked;
+  const pills = pillMeds(), tod = L('pill').filter(r => r.date === t), taken = m => tod.filter(r => r.medId === m.id), tick = S.ui.ticked;
   S.ui.ticked = null;
   for (const m of pills) {
     const got = taken(m); if (!m.slots.length || (weekly(m) && !dueOn(m, t) && !got.length)) continue;
@@ -83,18 +86,37 @@ export function vToday() {
   }
   for (const m of pills) if (weekly(m) && !dueOn(m, t) && !taken(m).length) up.push(item(`${esc(m.name)} ${U.diff(t, nextDueDay(m)) === 1 ? 'tomorrow' : `on ${dayName(nextDueDay(m))}`}`, esc(m.strength || ''), { a: 'pill', data: `data-med="${m.id}" data-slot="0"`, go: 'Took it today' }));
   const lw = L('weekly')[0], lp = L('photo')[0];
-  if (!lw || U.diff(lw.date, t) >= 7) up.push(item('Weekly body check', lw ? `Last one ${U.rel(lw.date)}` : n < 0 ? 'Measure before you start, to compare with later' : 'Your first one sets the baseline', { a: 'weekly', go: 'Start' }));
-  if (!lp || U.diff(lp.date, t) >= 14) up.push(item('Progress photos', lp ? `Last ones ${U.rel(lp.date)}` : n < 0 ? 'Take a set before you start' : 'Your first set to look back on', { a: 'shoot', go: 'Take' }));
+  if (lw ? U.diff(lw.date, t) >= 7 : n > 3) up.push(item('Weekly body check', lw ? `Last one ${U.rel(lw.date)}` : 'Your first one sets the baseline', { a: 'weekly', go: 'Start' }));
+  if (lp ? U.diff(lp.date, t) >= 14 : n > 3) up.push(item('Progress photos', lp ? `Last ones ${U.rel(lp.date)}` : 'Your first set to look back on', { a: 'shoot', go: 'Take' }));
   if (s.healthSync && U.diff(s.healthSync, t) >= 1) up.push(item('Apple Health', `Last synced ${U.rel(s.healthSync)}`, { a: 'hrun', go: 'Sync' }));
 
+  // Up to the first shot and a few days past it: what's worth having from the very beginning.
+  const m0 = injMeds()[0], prep = n > 3 ? [] : [
+    !lp && item('A first set of photos', 'To compare with later', { a: 'shoot', go: 'Take' }),
+    !lw && item('Your measurements', 'A few minutes with a tape measure', { a: 'weekly', go: 'Start' }),
+    !L('lab').length && item('Your latest lab results', 'To see how your levels change', { a: 'labadd', go: 'Add' }),
+    m0 && !L('vial').length && item('Your vial', 'Bloom then counts the doses left in it', { a: 'addvial', data: `data-med="${m0.id}"`, go: 'Add' }),
+    !s.remind.made && item('Reminders', 'Shot days and pills in your Calendar', { href: '#reminders', cls: 'chev' }),
+    !s.lastBackup && S.recs.length > 2 && item('A first backup', 'Your journal lives only on this phone', { href: '#settings', cls: 'chev' })
+  ].filter(Boolean);
+  // Good moments and photos from about this day a month, three months, six months or a year ago.
+  const back = []; for (const [k, l] of [[12, 'A year ago'], [6, 'Six months ago'], [3, 'Three months ago'], [1, 'A month ago']]) {
+    const d = U.addMonths(t, -k), gap = r => Math.abs(U.diff(r.date, d)), near = list => list.filter(r => gap(r) <= 3).sort((a, b) => gap(a) - gap(b))[0], r = near(L('first')) || near(L('checkin').filter(x => x.win)), p = near(L('photo'));
+    if (r) back.push(item(l, esc(r.title || `“${r.win}”`), { a: 'edit', data: `data-id="${r.id}"`, cls: 'chev' }));
+    if (p) back.push(item(`Your photos from ${l.replace(/^A/, 'a').replace(/^[ST]/, c => c.toLowerCase())}`, 'Compare them with your latest', { a: 'back', data: `data-id="${p.id}"`, cls: 'chev' }));
+    if (back.length) break;
+  }
+  const yd = U.add(t, -1), missed = pills.reduce((k, m) => k + Math.max(0, planOn(m, yd) - L('pill').filter(r => r.date === yd && r.medId === m.id).length), 0);
   const prn = pills.filter(m => !m.slots.length).map(m => { const g = taken(m); return item(esc(m.name), [esc(m.strength || ''), g.length ? `taken at ${g.map(r => U.fmtTime(r.time)).join(' and ')}` : ''].filter(Boolean).join(', '), { a: 'prn', data: `data-med="${m.id}"`, go: 'Log' }); });
   const al = alerts().map(a => a.a || a.href ? item(esc(a.h), esc(a.p), { ...a, pre: '<span class="dot y"></span>', cls: a.href ? 'chev' : '' }) : `<div class="it"><span class="dot y"></span><span class="grow"><b>${esc(a.h)}</b><small>${esc(a.p)}</small></span></div>`);
   const group = (h, right, rows) => rows.length ? `<section class="sec" style="margin-top:18px"><div class="gh"><h2>${h}</h2>${right}</div>${rows.join('')}</section>` : '';
   return `${hero}<div class="wrap">
-    ${group('Today', `<span>${done === list.length ? 'All done' : `${done} of ${list.length} done`}</span>`, list.map(x => x[1]))}
+    ${group('Today', `<span>${done === list.length ? 'All done' : `${done} of ${list.length} done`}</span>`, [...list.map(x => x[1]), missed ? `<button class="it lnk first" data-a="pillday">Yesterday: ${U.plural(missed, 'pill')} not ticked</button>` : ''])}
     ${group('Worth a look', '', al)}
+    ${group(n < 0 ? 'Before you start' : 'Getting started', '', prep)}
     ${group('Coming up', '<button class="lnk" data-a="add">Add</button>', up.length ? up : ['<p class="empty">Nothing coming up.</p>'])}
-    ${group('When you need it', '', prn)}</div>`;
+    ${group('When you need it', '', prn)}
+    ${group('Looking back', '', back)}</div>`;
 }
 
 // ---------- journal ----------
@@ -113,28 +135,40 @@ function entry(r) {
   }
   return item(esc(h), p.filter(Boolean).map(esc).join('<br>'), { a: 'edit', data: `data-id="${r.id}"`, cls: 'ent', pre: `<span class="ic ${r.type === 'injection' ? 'cyc' : ''}">${ICON[r.type]}</span>` });
 }
+// Everything written in an entry, for searching.
+function words(r) {
+  const s = S.set, m = med(r.medId), at = (l, o) => (l || []).filter(x => o?.[x.k] != null).map(x => x.l);
+  return [U.fmt(r.date, { long: 1, year: 1, wd: 'long' }), U.fmt(r.date), JT.find(x => x[0] === r.type)?.[1], { injection: 'shot injection', checkin: 'check-in', weekly: 'body check', photo: 'photo', lab: 'lab results', appt: 'appointment visit', first: 'first', regimen: 'dose set' }[r.type], m?.name, r.site && siteName(r.site), r.doseMg != null && `${r.doseMg} mg`, r.dose != null && `${r.dose} mg`,
+    r.notes, r.note, r.win, r.title, r.kind, r.provider, r.pose && poseName(r.pose), r.timing, ...(r.symptoms || []), ...(r.reactions || []), ...at(s.labs, r.vals), ...s.areas.filter(a => r.areas?.[a.k]?.lvl > 0 || r.areas?.[a.k]?.note).flatMap(a => [a.l, r.areas[a.k].note])].filter(Boolean).join(' ').toLowerCase();
+}
 export function vJournal() {
-  const f = S.ui.jf || 'all', lim = S.ui.jlim || 60;
+  const f = S.ui.jf || 'all', [list, note] = journalList();
+  return `${top('Journal', '', '<button class="btn sm" data-a="add">Add</button>')}
+    <div class="wrap"><label class="f" style="margin-top:8px"><input type="search" id="jq" value="${esc(S.ui.jq || '')}" placeholder="Search your journal" aria-label="Search your journal" autocomplete="off" enterkeyhint="search"></label>
+    <div class="scroll chips" style="margin-top:12px">${JT.map(([k, l]) => `<button class="chip ${k === f ? 'on' : ''}" aria-pressed="${k === f}" data-a="jf" data-f="${k}">${l}</button>`).join('')}</div>
+    <p class="hint" id="jn" role="status">${note}</p><div id="jlist">${list}</div></div>`;
+}
+// The entries that match, and how many there are when you're searching.
+export function journalList() {
+  const f = S.ui.jf || 'all', lim = S.ui.jlim || 60, q = (S.ui.jq || '').toLowerCase().split(/\s+/).filter(Boolean);
   const types = JT.map(x => x[0]).slice(1);
-  const recs = S.recs.filter(r => types.includes(r.type) && (f === 'all' || r.type === f)).sort((a, b) => (b.date + (b.time || '') + (b.at || 0)).localeCompare(a.date + (a.time || '') + (a.at || 0)));
+  const recs = S.recs.filter(r => types.includes(r.type) && (f === 'all' || r.type === f) && (!q.length || (w => q.every(x => w.includes(x)))(words(r)))).sort((a, b) => (b.date + (b.time || '') + (b.at || 0)).localeCompare(a.date + (a.time || '') + (a.at || 0)));
   const days = [];
   for (const r of recs) { if (!days.length || days.at(-1).date !== r.date) days.push({ date: r.date, rs: [] }); days.at(-1).rs.push(r); }
   const shown = days.slice(0, lim);
-  return `${top('Journal', '', '<button class="btn sm" data-a="add">Add</button>')}
-    <div class="wrap"><div class="scroll chips" style="margin-top:8px">${JT.map(([k, l]) => `<button class="chip ${k === f ? 'on' : ''}" data-a="jf" data-f="${k}">${l}</button>`).join('')}</div>
-    ${shown.length ? shown.map(d => {
+  return [`${shown.length ? shown.map(d => {
       const ph = d.rs.filter(r => r.type === 'photo'), rest = d.rs.filter(r => r.type !== 'photo');
       const n = U.diff(S.set.startDate, d.date);
       return `<section class="day"><header><b>${U.fmt(d.date, { wd: 1 })}</b><span class="sm mut">${n >= 0 ? `Day ${n + 1}` : `${U.plural(-n, 'day')} before`}</span></header>
         ${rest.map(entry).join('')}
         ${ph.length ? `<a class="it ent" href="#photos"><span class="ic">${ICON.photo}</span><span class="grow"><b>${U.plural(ph.length, 'photo')}</b><span class="thumbs">${ph.slice(0, 5).map(p => `<img src="${p.thumb}" alt="${esc(poseName(p.pose))}">`).join('')}</span></span></a>` : ''}</section>`;
-    }).join('') : `<p class="empty">Nothing here yet. Tap Add to log your first entry.</p>`}
-    ${days.length > lim ? `<button class="btn soft wide" style="margin-top:20px" data-a="jmore">Show older</button>` : ''}</div>`;
+    }).join('') : `<p class="empty">${q.length ? `Nothing matches “${esc(S.ui.jq.trim())}”${f === 'all' ? '' : ' in this list'}.` : S.recs.some(r => types.includes(r.type)) ? 'Nothing of this kind yet.' : 'Nothing here yet. Tap Add to log your first entry.'}</p>`}
+    ${days.length > lim ? `<button class="btn soft wide" style="margin-top:20px" data-a="jmore">Show older</button>` : ''}`, q.length && recs.length ? `${recs.length === 1 ? '1 entry' : `${recs.length} entries`} found` : ''];
 }
 
 // ---------- photos ----------
 export function vPhotos() {
-  const all = L('photo'), pf = S.ui.pf || 'all';
+  const all = L('photo'), pf = S.ui.pf || 'all', lim = S.ui.plim || 24;
   const ph = all.filter(p => pf === 'all' || p.pose === pf);
   const poses = POSES.filter(p => all.some(x => x.pose === p.k));
   const days = [];
@@ -142,12 +176,13 @@ export function vPhotos() {
   return `${top('Photos', '', '<button class="btn sm" data-a="shoot">Take new</button>')}
     <div class="wrap">
     ${all.length >= 2 ? `<a class="btn soft wide" href="#compare" style="margin-top:12px">Compare then and now</a>` : ''}
-    ${all.length ? `<div class="scroll chips" style="margin-top:14px"><button class="chip ${pf === 'all' ? 'on' : ''}" data-a="pf" data-f="all">All</button>${poses.map(p => `<button class="chip ${pf === p.k ? 'on' : ''}" data-a="pf" data-f="${p.k}">${p.l}</button>`).join('')}</div>` : `
+    ${all.length ? `<div class="scroll chips" style="margin-top:14px"><button class="chip ${pf === 'all' ? 'on' : ''}" aria-pressed="${pf === 'all'}" data-a="pf" data-f="all">All</button>${poses.map(p => `<button class="chip ${pf === p.k ? 'on' : ''}" aria-pressed="${pf === p.k}" data-a="pf" data-f="${p.k}">${p.l}</button>`).join('')}</div>` : `
       <p style="margin-top:12px">Changes are slow day to day and obvious month to month. Take the same few poses every week or two, then compare them side by side or with a slider.</p>
       <button class="btn wide" style="margin-top:18px" data-a="shoot">Take your first photos</button>
       <p class="sm mut" style="margin-top:12px">Photos are stored inside Bloom on this phone. After saving you can also send them to your Photos library.</p>`}
-    ${days.map(d => `<section class="day"><header><b>${U.fmt(d.date, { wd: 1 })}</b><span class="sm mut">${U.dayLabel(S.set.startDate, d.date)}</span></header>
+    ${days.slice(0, lim).map(d => `<section class="day"><header><b>${U.fmt(d.date, { wd: 1 })}</b><span class="sm mut">${U.dayLabel(S.set.startDate, d.date)}</span></header>
       <div class="pgrid">${d.ps.map(p => `<button data-a="photo" data-id="${p.id}" aria-label="${esc(poseName(p.pose))}, ${U.fmt(p.date)}"><img src="${p.thumb}" alt="" loading="lazy"><span>${esc(poseName(p.pose))}</span></button>`).join('')}</div></section>`).join('')}
+    ${days.length > lim ? `<button class="btn soft wide" style="margin-top:20px" data-a="pmore">Show older</button>` : ''}
     </div>`;
 }
 
@@ -161,7 +196,7 @@ export function vCompare() {
   if (!list.some(p => p.id === c.a)) c.a = list[0].id;
   if (!list.some(p => p.id === c.b) || c.b === c.a && list.length > 1) c.b = list.at(-1).id;
   const A = list.find(p => p.id === c.a), B = list.find(p => p.id === c.b), mode = c.mode || 'slide';
-  const opt = sel => list.map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${U.fmt(p.date)} · ${U.dayLabel(S.set.startDate, p.date)}</option>`).join('');
+  const opt = sel => list.map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${U.fmt(p.date)}, ${U.dayLabel(S.set.startDate, p.date).toLowerCase()}</option>`).join('');
   after(async () => {
     for (const [id, sel] of [[A.id, '[data-img=a]'], [B.id, '[data-img=b]']]) { const u = await blobUrl(id); if (u) $$(sel).forEach(i => i.src = u); }
     const box = $('.cmp');
@@ -177,23 +212,41 @@ export function vCompare() {
   });
   return `${top('Compare', 'photos')}
     <div class="wrap stack" style="margin-top:10px">
-      <div class="scroll chips">${poses.map(p => `<button class="chip ${p.k === c.pose ? 'on' : ''}" data-a="cpose" data-f="${p.k}">${p.l}</button>`).join('')}</div>
+      <div class="scroll chips">${poses.map(p => `<button class="chip ${p.k === c.pose ? 'on' : ''}" aria-pressed="${p.k === c.pose}" data-a="cpose" data-f="${p.k}">${p.l}</button>`).join('')}</div>
       <div class="grid2"><label class="f"><span>Before</span><select data-cmp="a">${opt(c.a)}</select></label><label class="f"><span>After</span><select data-cmp="b">${opt(c.b)}</select></label></div>
       <p class="sm mut" style="text-align:center">${U.plural(Math.abs(U.diff(A.date, B.date)), 'day')} apart</p>
-      <div class="seg"><button class="${mode === 'slide' ? 'on' : ''}" data-a="cmode" data-f="slide">Slider</button><button class="${mode === 'side' ? 'on' : ''}" data-a="cmode" data-f="side">Side by side</button></div>
+      <div class="seg"><button class="${mode === 'slide' ? 'on' : ''}" aria-pressed="${mode === 'slide'}" data-a="cmode" data-f="slide">Slider</button><button class="${mode === 'side' ? 'on' : ''}" aria-pressed="${mode === 'side'}" data-a="cmode" data-f="side">Side by side</button></div>
       ${mode === 'slide'
         ? `<div class="cmp" tabindex="0" aria-label="Drag to compare"><img data-img="a" src="${A.thumb}" alt="Before"><div class="after"><img data-img="b" src="${B.thumb}" alt="After"></div><div class="handle"></div><span class="lab" style="left:10px">${U.fmt(A.date)}</span><span class="lab" style="right:10px">${U.fmt(B.date)}</span></div><p class="xs mut" style="text-align:center">Drag across the photo</p>`
-        : `<div class="side"><figure><img data-img="a" src="${A.thumb}" alt="Before"><figcaption>${U.fmt(A.date)} · ${U.dayLabel(S.set.startDate, A.date)}</figcaption></figure><figure><img data-img="b" src="${B.thumb}" alt="After"><figcaption>${U.fmt(B.date)} · ${U.dayLabel(S.set.startDate, B.date)}</figcaption></figure></div>`}
+        : `<div class="side"><figure><img data-img="a" src="${A.thumb}" alt="Before"><figcaption>${U.fmt(A.date)}, ${U.dayLabel(S.set.startDate, A.date).toLowerCase()}</figcaption></figure><figure><img data-img="b" src="${B.thumb}" alt="After"><figcaption>${U.fmt(B.date)}, ${U.dayLabel(S.set.startDate, B.date).toLowerCase()}</figcaption></figure></div>`}
     </div>`;
 }
 
 // ---------- trends ----------
 // average of everything in the 7 days up to each point
-const rolling = pts => pts.map(([t]) => [t, U.avg(pts.filter(([u]) => u <= t && u > t - 7 * 864e5).map(p => p[1]))]);
+export function rolling(pts) {
+  let from = 0, sum = 0;
+  return pts.map(([t, v], i) => { sum += v; while (pts[from][0] <= t - 7 * 864e5) sum -= pts[from++][1]; return [t, sum / (i - from + 1)]; });
+}
+// How something runs between shots: the average for each day since the last one. Only with four shots and
+// at least three readings for every day, and it only says there's a pattern when the gap is bigger than the
+// usual ups and downs would give by chance (roughly a 5% Tukey test across the days).
+function between(x, x0) {
+  const m = injMeds(), every = m.length === 1 && doseOn(m[0]).interval;
+  if (!every || every < 4 || every > 14 || x.ends || x.two) return null;
+  const shots = L('injection').filter(r => r.medId === m[0].id).map(r => U.ms(r.date)).reverse(), days = Array.from({ length: every }, () => []), seen = new Set(); let i = -1;
+  for (const [t, v] of x.pts) { while (shots[i + 1] <= t) i++; if (t < x0 || i < 0) continue; const d = Math.round((t - shots[i]) / 864e5); if (d < every) { days[d].push(v); seen.add(i); } }
+  if (seen.size < 4 || days.some(l => l.length < 3)) return null;
+  const av = days.map(U.avg), hi = av.indexOf(Math.max(...av)), lo = av.indexOf(Math.min(...av));
+  const inside = Math.sqrt(U.avg(days.flatMap((l, d) => l.map(v => (v - av[d]) ** 2))) * days.flat().length / (days.flat().length - every));
+  const clear = av[hi] - av[lo] > Math.max(x.near, (3 + .7 * Math.log(every)) * inside / Math.sqrt(Math.min(days[hi].length, days[lo].length)));
+  const say = d => d === 0 ? 'on shot day' : `${U.plural(d, 'day')} after a shot`;
+  return { av, hi, lo, n: seen.size, clear, text: clear ? `${x.noun} is usually highest ${say(hi)} (${show(x, av[hi])}) and lowest ${say(lo)} (${show(x, av[lo])}).` : `No clear pattern so far. ${x.noun} changes more from day to day than it does with the time since a shot.` };
+}
 const NOUN = { body: 'Feeling at home in your body', sensitivity: 'Your emotional sensitivity' };
 
 // Everything that can be charted, in one list. k is the key, g the group it's listed under.
-function measuresAll() {
+export function measuresAll() {
   const s = S.set, P = (list, get) => list.map(r => [U.ms(r.date), get(r)]).filter(p => p[1] != null).sort((a, b) => a[0] - b[0]);
   const cis = L('checkin'), hl = L('health'), wk = L('weekly'), labs = L('lab').filter(r => r.date <= U.today()), out = [];
   for (const x of s.scales) out.push({ k: 's:' + x.k, g: 'Mind and mood', l: x.l, noun: NOUN[x.k] || `Your ${x.l.replace(/^./, c => c.toLowerCase())}`, pts: P(cis, r => r.scales?.[x.k]), scale: x, smooth: true, near: .25, of: 'check-ins' });
@@ -225,6 +278,7 @@ function sentence(x, tn, range) {
   if (x.ends) return [head, `${tn.text(0)}${u} on ${day(tn.ta)}, ${tn.text(1)}${u} on ${day(tn.tb)}.`];
   return [head, `${tn.text(0)}${u} on average in your first ${tn.k} ${x.of}, ${tn.text(1)}${u} in your latest ${tn.k}.`];
 }
+const MANY = 260; // more single readings than this only blur the line
 export function vTrends() {
   const s = S.set, t = U.today(), tr = S.ui.tr ||= { range: 0, sel: '' }, all = measuresAll();
   const x = all.find(m => m.k === tr.sel) || all.find(m => m.k === 's:mood') || all[0];
@@ -232,13 +286,14 @@ export function vTrends() {
   const inR = r => U.ms(r.date) >= x0 && r.date <= t, tn = x && thenNow(x, x0), [h, p] = sentence(x, tn, tr.range);
   // a stepped dose line carries on from before the range and up to today
   const cut = m => { const l = m.pts.filter(q => q[0] >= x0); if (!m.step) return l; const b = m.pts.filter(q => q[0] < x0).at(-1); const out = b ? [[x0, b[1]], ...l] : l; return out.length ? [...out, [x1, out.at(-1)[1]]] : out; };
-  const injs = L('injection').filter(r => r.date <= t).reverse(), shots = injs.map(r => U.ms(r.date));
+  const injs = L('injection').filter(r => r.date <= t).reverse(), shots = injs.map(r => U.ms(r.date)), bt = x && between(x, x0);
 
   after(() => {
     const el = $('#main'); if (!el || !x) return;
+    if (bt) cycleChart($('#cyc'), { av: bt.av, hi: bt.clear ? bt.hi : -1, lo: bt.clear ? bt.lo : -1, span: x.scale ? 2 : x.near * 6, max: x.scale && 5, min: x.scale && 1, fmt: v => show(x, v), label: bt.av.map((v, d) => `${d ? U.plural(d, 'day') + ' after' : 'Shot day'} ${show(x, v)}`).join(', ') });
     const raw = cut(x), two = x.two?.filter(q => q[0] >= x0), num = v => show(x, v);
     lineChart(el, {
-      series: two?.length ? [{ pts: raw, name: 'top number' }, { pts: two, name: 'bottom number', dash: true }] : [x.smooth ? { pts: rolling(raw), raw } : { pts: raw }],
+      series: two?.length ? [{ pts: raw, name: 'top number' }, { pts: two, name: 'bottom number', dash: true }] : [x.smooth ? { pts: rolling(raw), raw, faint: raw.length > MANY } : { pts: raw }],
       x0, x1, shots, start: U.ms(s.startDate), step: x.step, unit: x.unit, fmt: num, label: `${h}. ${p}`, empty: 'Nothing in this range.',
       ...(x.scale ? { min: .8, max: 5.1, ticks: [[1, x.scale.lo || '1'], [2, ''], [3, ''], [4, ''], [5, x.scale.hi || '5']], fmt: v => Number.isInteger(v) ? String(v) : v.toFixed(1) } : {}), ...(x.lab ? { band: [x.lab.lo, x.lab.hi] } : {})
     });
@@ -267,13 +322,14 @@ export function vTrends() {
 
   return `<div class="wrap"><div class="say"><h1>${esc(h)}</h1><p>${esc(p)}</p></div>
     <div class="chart" id="main" style="min-height:${x ? 216 : 0}px"></div>
-    ${x ? `<p class="hint">${[x.smooth && `Line is a 7-day average, dots are single ${x.of}.`, ir.length && 'Pink petals are shots.', 'Drag to read a day.'].filter(Boolean).join(' ')}</p>` : ''}
+    ${x ? `<p class="hint">${[x.smooth && (x.pts.filter(q => q[0] >= x0).length > MANY ? 'Line is a 7-day average.' : `Line is a 7-day average, dots are single ${x.of}.`), ir.length && 'Pink petals are shots.', 'Drag to read a day.'].filter(Boolean).join(' ')}</p>` : ''}
     <div class="seg" style="margin-top:14px">${[[30, '30 days'], [90, '90 days'], [365, 'Year'], [0, 'All']].map(([v, l]) => `<button type="button" class="${tr.range === v ? 'on' : ''}" aria-pressed="${tr.range === v}" data-a="range" data-f="${v}">${l}</button>`).join('')}</div>
+    ${bt ? `<section class="sec"><h2>Between shots</h2><p class="sm">${esc(bt.text)}</p><div class="chart" id="cyc"></div><p class="hint">Averages across ${bt.n} shots. Pink is shot day, and the numbers are days after it.${bt.clear ? ' Worth telling your provider about if it keeps showing up.' : ''}</p></section>` : ''}
     ${groups}
     ${x ? `<details id="nums"><summary class="lnk">Show ${esc(x.l.toLowerCase())} as a table</summary><table class="cmpt"><tbody></tbody></table></details>` : ''}
     ${heat}
     ${sym.length ? `<section class="sec"><h2>Symptoms</h2><p class="hint" style="margin:0 0 8px">Days noted, out of ${U.plural(cr.length, 'check-in')}.</p><div class="bars">${sym.map(([k, v]) => bar(k, v / cr.length * 100, v)).join('')}</div></section>` : ''}
     ${ir.length ? `<section class="sec"><h2>Shots</h2><p class="sm">${U.plural(ir.length, 'shot')} logged${n ? `, ${ok === n ? 'every one' : `${ok} of ${n}`} on schedule` : ''}.</p>${sites.length ? `<div class="bars" style="margin-top:8px">${sites.map(([k, v]) => bar(siteName(k).replace(/^./, c => c.toUpperCase()), v / sites[0][1] * 100, v)).join('')}</div>` : ''}</section>` : ''}
-    ${adh.length ? `<section class="sec"><h2>Pills taken</h2><p class="hint" style="margin:0 0 8px">Last 30 days, or since you started each one.</p><div class="bars">${adh.map(([m, a]) => bar(m.name, a.pct, a.pct + '%')).join('')}</div></section>` : ''}
+    ${adh.length ? `<section class="sec"><h2>Pills taken</h2><p class="hint" style="margin:0 0 8px">Last 30 days, or since you started each one.</p><div class="bars">${adh.map(([m, a]) => bar(m.name, a.pct, a.pct + '%')).join('')}</div><button class="lnk" data-a="pillday">Tick pills for a past day</button></section>` : ''}
   </div>`;
 }

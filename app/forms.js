@@ -1,9 +1,10 @@
 // Entry forms (bottom sheets) and the actions that change data.
 import { DB } from './db.js';
+import { hasCamera, takePhoto } from './camera.js';
 import * as U from './util.js';
 import {
   S, L, F, ICON, word, siteName, cap, find, med, injMeds, commit, put, saveSet, sheet, toast, rerender, vol, strength, suggestSite, activeVial, expired,
-  doseOn, nextChange, reschedule, ALL_SITES, LEVELS, POSES, poseName, FREQ, SLOTS, WD, weekly, freqKey, wu, lu, hasSpiro, blobUrl, photoFile, shareOrDownload, closeSheet
+  doseOn, nextChange, nextDue, planOn, sinceShot, startMoves, resumeWith, clearDraft, item, reschedule, ALL_SITES, LEVELS, POSES, poseName, FREQ, SLOTS, WD, weekly, freqKey, wu, lu, hasSpiro, blobUrl, photoFile, shareOrDownload, closeSheet
 } from './core.js';
 const { $, $$, esc } = U;
 
@@ -52,7 +53,7 @@ export function injForm(rec, medId) {
     ${meds.length > 1 ? F.sel('med', 'Medication', meds.map(x => [x.id, x.name]), m.id) : ''}
     <div class="grid2">${F.date('date', 'Date', rec.date, `required max="${today()}"`)}${F.time('time', 'Time', rec.time)}</div>
     <div class="grid2">${F.num('dose', 'Dose (mg)', rec.doseMg, 'required min="0" id="fdose"')}<label class="f"><span>Draw</span><input id="fvol" readonly tabindex="-1" value=""></label></div>
-    <p class="hint" id="fcalc" aria-live="polite"></p>
+    <p class="hint" id="fcalc" aria-live="polite"></p><p class="note warn sm" id="fwarn" role="status" hidden></p>
     <fieldset><legend>Injection site</legend><div class="chips">${sites.map(s => F.chip('site', s, s === rec.site, 'radio', cap(siteName(s)))).join('')}</div>
       <p class="hint">Bloom suggests the <b>${esc(siteName(suggest))}</b>, ${lastUse[suggest] ? `last used ${U.fmt(lastUse[suggest])}` : 'not used yet'}.</p></fieldset>
     ${vs.length ? F.sel('vial', 'Drawn from vial', [['', 'Not tracked'], ...vs.map(v => [v.id, vialName(m, v)])], rec.vialId) : `<p class="hint">Tip: add your vial under More › Medications and Bloom will count how many doses are left.</p>`}
@@ -74,6 +75,7 @@ export function injForm(rec, medId) {
     rerender();
     toast(isNew ? `Shot logged${nr.site ? `, ${siteName(nr.site)}` : ''}` : 'Saved');
   }, {
+    draft: { type: 'injection', id: rec.id, med: m.id },
     del: isNew ? null : async () => {
       await commit(() => injChange([], [rec.id], [[rec, -1]]));
       rerender();
@@ -83,32 +85,48 @@ export function injForm(rec, medId) {
       const upd = () => {
         const mm = med(f.med?.value || m.id), v = find(f.vial?.value), mg = U.num(f.dose.value), c = strength(mm, v), ml = vol(mm, mg, v);
         $('#fvol', f).value = ml != null ? `${ml} mL` : '—';
-        $('#fcalc', f).innerHTML = ml == null ? 'Add the strength from the vial label under More › Medications to see how much to draw.'
-          : `${mg} mg ÷ ${c} mg/mL = ${ml} mL.` + (mm.conc && c !== mm.conc ? ` <b class="wr">This vial is ${c} mg/mL, not your usual ${mm.conc}. Check the label.</b>` : '')
-          + (v && isNew && expired(v) ? ` <b class="wr">This vial expired ${U.fmt(v.exp)}.</b>` : '')
-          + (v && isNew && ml > v.remainMl + 1e-6 ? ` <b class="wr">Only ${v.remainMl} mL is left in this vial.</b>` : '');
+        $('#fcalc', f).innerHTML = ml == null ? 'Add the strength from the vial label under More › Medications to see how much to draw.' : `${mg} mg ÷ ${c} mg/mL = ${ml} mL.`;
+        const w = [], date = f.date.value, usual = doseOn(mm, date).dose, last = L('injection').find(r => r.medId === mm.id && r.id !== rec.id && r.date <= date), gap = last && U.diff(last.date, date);
+        if (isNew && last && gap < doseOn(mm, date).interval - 1) w.push(`You already logged a shot ${gap ? `${U.plural(gap, 'day')} before this` : 'on this day'}${date === today() ? `. The next one is due ${U.fmt(nextDue(mm), { wd: 1 })}` : ''}.`);
+        if (mg && usual && (mg >= usual * 1.5 || mg <= usual / 1.5)) w.push(`Your dose is set to ${usual} mg, and this says ${mg} mg.`);
+        if (ml != null && mm.conc && c !== mm.conc) w.push(`This vial is ${c} mg/mL, not your usual ${mm.conc}. Check the label.`);
+        if (v && isNew && expired(v)) w.push(`This vial expired ${U.fmt(v.exp)}.`);
+        if (v && isNew && ml > v.remainMl + 1e-6) w.push(`Only ${v.remainMl} mL is left in this vial.`);
+        $('#fwarn', f).innerHTML = w.map(esc).join('<br>'); $('#fwarn', f).hidden = !w.length;
       };
-      f.dose.addEventListener('input', upd); f.vial?.addEventListener('change', upd); upd();
+      f.dose.addEventListener('input', upd); f.date.addEventListener('change', upd); f.vial?.addEventListener('change', upd); upd();
       // Another medication has its own dose, sites and vials, so start the form again for it.
       f.med?.addEventListener('change', () => { if (isNew) injForm(null, f.med.value); else upd(); });
+      return upd;
     }
   });
 }
-export const vialName = (m, v) => [v.lot && `Lot ${v.lot}`, v.conc && v.conc !== m.conc && `${v.conc} mg/mL`, v.date ? `opened ${U.fmt(v.date)}` : 'not opened yet', `${v.remainMl} mL left`, expired(v) && 'expired'].filter(Boolean).join(' · ');
+export const vialName = (m, v) => [v.lot && `Lot ${v.lot}`, v.conc && v.conc !== m.conc && `${v.conc} mg/mL`, v.date ? `opened ${U.fmt(v.date)}` : 'not opened yet', `${v.remainMl} mL left`, expired(v) && 'expired'].filter(Boolean).join(', ');
 
 // ---------- pills ----------
 // Stock is adjusted by what was really taken off the count, so unticking puts back the same amount.
-export async function togglePill(medId, slot) {
-  const t = today();
+export async function togglePill(medId, slot, t = today()) {
   await commit(() => {
     const ex = S.recs.find(r => r.type === 'pill' && r.date === t && r.medId === medId && r.slot === slot);
     const m = med(medId), n = m.perDose || 1, used = m.stock == null ? null : Math.min(m.stock, n);
     return {
-      put: ex ? [] : [{ type: 'pill', date: t, time: U.nowTime(), medId, slot, used }], del: ex ? [ex.id] : [],
+      put: ex ? [] : [{ type: 'pill', date: t, time: t === today() ? U.nowTime() : '', medId, slot, used }], del: ex ? [ex.id] : [],
       set: d => { const x = d.meds.find(y => y.id === medId); if (x.stock != null) x.stock = U.r2(ex ? x.stock + (ex.used ?? n) : x.stock - used); }
     };
   });
   rerender();
+}
+// Ticking pills for a day that has passed.
+export function pillDay(date = U.add(today(), -1)) {
+  const rows = d => S.set.meds.filter(m => m.kind === 'pill' && planOn(m, d)).flatMap(m => m.slots.map((sl, i) => item(esc(m.name), [esc(m.strength || ''), m.slots.length > 1 && esc(sl.toLowerCase())].filter(Boolean).join(', '),
+    { data: `data-p="${m.id}" data-slot="${i}"`, tick: S.recs.some(r => r.type === 'pill' && r.date === d && r.medId === m.id && r.slot === i) }))).join('') || '<p class="empty">No pills were due that day.</p>';
+  sheet('Pills on a past day', `${F.date('date', 'Day', date, `required max="${today()}"`)}<div id="pd">${rows(date)}</div>`, null, {
+    init: f => {
+      const draw = () => { $('#pd', f).innerHTML = rows(f.date.value || date); };
+      f.date.addEventListener('change', draw);
+      f.addEventListener('click', async e => { const b = e.target.closest('[data-p]'); if (!b) return; try { await togglePill(b.dataset.p, +b.dataset.slot, f.date.value); draw(); } catch (err) { console.error(err); toast('Not saved. Please try again.'); } });
+    }
+  });
 }
 export async function prnPill(medId) {
   const t = today();
@@ -124,6 +142,14 @@ export async function prnPill(medId) {
     await commit({ del: [r.id], set: d => { const x = d.meds.find(y => y.id === medId); if (x?.stock != null) x.stock = U.r2(x.stock + (r.used ?? 1)); } });
     rerender();
   });
+}
+
+// ---------- which day is Day 1 ----------
+export function startFix() {
+  const was = S.set.startDate, first = L('injection').at(-1)?.date; if (!first) return;
+  sheet('Which day is Day 1?', `<p>Your first shot is logged on <b>${U.fmt(first, { wd: 1 })}</b>, and your start date is set to <b>${U.fmt(was, { wd: 1 })}</b>. Day counts and milestones run from the start date.</p><button type="button" class="btn soft wide" id="keepst">Keep ${U.fmt(was)}</button>`, async () => {
+    await commit({ put: startMoves(first), set: d => { d.startDate = first; } }); rerender(); toast(`${U.fmt(first)} is now Day 1`);
+  }, { saveLabel: `Make ${U.fmt(first)} Day 1`, init: f => { $('#keepst', f).onclick = async () => { await saveSet(d => { d.keepStart = true; }); closeSheet(); rerender(); }; } });
 }
 
 // ---------- daily check-in ----------
@@ -157,24 +183,28 @@ export function checkinForm(rec) {
     await commit({ put: [nr], del: other && rec.id && rec.id !== other.id ? [rec.id] : [] }); rerender();
     toast('Check-in saved');
   }, {
-    big: true, tall: true, saveLabel: 'Save check-in', del: rec.id ? deleter(rec, 'Check-in') : null,
+    big: true, tall: true, saveLabel: 'Save check-in', draft: { type: 'checkin', id: rec.id }, del: rec.id ? deleter(rec, 'Check-in') : null,
     right: `<label class="when"><input type="date" name="date" value="${rec.date}" max="${t}" required aria-label="Date"></label>`,
     init: f => {
-      f.addEventListener('click', () => setTimeout(() => { // the word under each scale follows your choice
+      const upd = () => { // the word under each scale follows your choice
         for (const q of $$('.q5', f)) { const v = $('input:checked', q)?.value; $('small', q).textContent = v ? word(s.scales.find(x => x.k === q.dataset.k), +v) : 'Tap to rate'; }
         const y = $$('[name=sym]:checked', f).map(i => i.value); $('#symsum', f).textContent = y.length ? y.join(', ') : 'Symptoms and changes you noticed';
-      }));
-      f.date.addEventListener('change', () => { $('h1', f).textContent = f.date.value === today() ? 'How was today?' : `How was ${U.fmt(f.date.value)}?`; });
+        $('h1', f).textContent = f.date.value === today() || !f.date.value ? 'How was today?' : `How was ${U.fmt(f.date.value)}?`;
+      };
+      f.addEventListener('click', () => setTimeout(upd)); f.date.addEventListener('change', upd);
+      return upd;
     }
   });
 }
 
 // ---------- weekly body check ----------
+// Measuring the same place each time matters more than which place.
+const WHERE = { bust: 'fullest part', underbust: 'just below, snug', waist: 'narrowest part', hips: 'widest part', thigh: 'widest part', arm: 'halfway, relaxed', shoulders: 'widest part' };
 export function weeklyForm(rec) {
   const s = S.set, isNew = !rec;
   const prev = L('weekly').find(r => !rec || r.id !== rec.id);
   rec = rec || { type: 'weekly', date: U.today(), meas: {}, areas: { ...(prev?.areas ? Object.fromEntries(Object.entries(prev.areas).map(([k, v]) => [k, { lvl: v.lvl }])) : {}) } };
-  const ms = [{ k: 'weight', l: `Weight (${wu()})` }, ...s.measures.map(m => ({ ...m, l: `${m.l} (${lu()})` }))];
+  const ms = [{ k: 'weight', l: `Weight (${wu()})` }, ...s.measures.map(m => ({ ...m, l: `${esc(m.l)} (${lu()})${WHERE[m.k] ? `<small>${WHERE[m.k]}</small>` : ''}` }))];
   const body = `
     ${F.date('date', 'Date', rec.date, `required max="${today()}"`)}
     <div class="formsec"><h3>Measurements</h3><p class="hint">Same time of day each week, tape level and snug but not tight.${prev ? ` Last time (${U.fmt(prev.date)}) in grey.` : ''}</p>
@@ -191,7 +221,7 @@ export function weeklyForm(rec) {
       note: fd.get('note').trim()
     };
     await put(nr); rerender(); toast('Body check saved');
-  }, { del: isNew ? null : deleter(rec, 'Body check') });
+  }, { draft: { type: 'weekly', id: rec.id }, del: isNew ? null : deleter(rec, 'Body check') });
 }
 
 // ---------- labs ----------
@@ -200,13 +230,26 @@ export function labForm(rec) {
   rec = rec || { type: 'lab', date: U.today(), vals: {} };
   const body = `${F.date('date', 'Date of blood draw', rec.date, `required max="${today()}"`)}
     ${F.sel('timing', 'Timing', [['', 'Not sure'], ['trough', 'Trough (right before an injection)'], ['peak', 'Peak (1–2 days after)'], ['mid', 'Mid-cycle']], rec.timing)}
-    <p class="hint">Fill in the ones you got. Edit the list and your provider's target ranges under Labs.</p>
-    <div class="grid2">${S.set.labs.map(l => F.num('l_' + l.k, `${l.l} (${l.u})`, rec.vals?.[l.k])).join('')}</div>
+    <p class="hint" id="lwhen"></p>
+    <p class="hint">Fill in the ones you got. Edit the list and your provider's targets on the Lab results page.</p>
+    <div class="grid2">${S.set.labs.map(l => F.num('l_' + l.k, `${esc(l.l)} (${esc(l.u)})`, rec.vals?.[l.k])).join('')}</div>
     ${F.area('note', 'Notes', rec.note, 'placeholder="What did your provider say?"')}`;
   sheet(isNew ? 'Add lab results' : 'Lab results', body, async fd => {
     const nr = { ...rec, date: fd.get('date'), timing: fd.get('timing'), note: fd.get('note').trim(), vals: Object.fromEntries(S.set.labs.map(l => [l.k, U.num(fd.get('l_' + l.k))]).filter(([, v]) => v != null)) };
     await put(nr); rerender(); toast('Lab results saved');
-  }, { del: isNew ? null : deleter(rec, 'Lab results') });
+  }, {
+    draft: { type: 'lab', id: rec.id }, del: isNew ? null : deleter(rec, 'Lab results'),
+    init: f => {
+      let own = !isNew; f.timing.addEventListener('change', () => { own = true; });
+      const upd = () => { // levels depend on how long after a shot the blood was drawn
+        const w = sinceShot(f.date.value), every = doseOn(injMeds()[0] || {}, f.date.value).interval;
+        $('#lwhen', f).textContent = w ? `${cap(w.text)} on ${U.fmt(w.date)}${w.same ? ', and on the day of another' : ''}.` : f.date.value && f.date.value <= S.set.startDate ? 'From before you started, so this is your baseline.' : '';
+        if (!own) f.timing.value = !w ? '' : w.days >= every - 1 ? 'trough' : w.days <= 2 ? 'peak' : 'mid';
+      };
+      f.date.addEventListener('change', upd); upd();
+      return () => { own = true; upd(); };
+    }
+  });
 }
 
 // ---------- appointments, questions, firsts ----------
@@ -220,7 +263,7 @@ export function apptForm(rec) {
   sheet(isNew ? 'New appointment' : 'Appointment', body, async fd => {
     await put({ ...rec, date: fd.get('date'), time: fd.get('time'), kind: fd.get('kind'), provider: fd.get('provider').trim(), notes: fd.get('notes').trim() });
     rerender(); toast('Appointment saved');
-  }, { del: isNew ? null : deleter(rec, 'Appointment') });
+  }, { draft: { type: 'appt', id: rec.id }, del: isNew ? null : deleter(rec, 'Appointment') });
 }
 export function questionForm(rec) {
   const isNew = !rec;
@@ -231,7 +274,7 @@ export function questionForm(rec) {
   sheet(isNew ? 'New question' : 'Question', body, async fd => {
     await put({ ...rec, text: fd.get('text').trim(), done: !!fd.get('done'), answer: fd.get('answer').trim() });
     rerender();
-  }, { del: isNew ? null : deleter(rec, 'Question') });
+  }, { draft: { type: 'question', id: rec.id }, del: isNew ? null : deleter(rec, 'Question') });
 }
 export function firstForm(rec) {
   const isNew = !rec;
@@ -242,7 +285,7 @@ export function firstForm(rec) {
   sheet(isNew ? 'A first worth keeping' : 'A first', body, async fd => {
     await put({ ...rec, date: fd.get('date'), title: fd.get('title').trim(), note: fd.get('note').trim() });
     rerender(); toast('Saved to your milestones');
-  }, { del: isNew ? null : deleter(rec, 'Entry') });
+  }, { draft: { type: 'first', id: rec.id }, del: isNew ? null : deleter(rec, 'Entry') });
 }
 
 // ---------- medications & supplies ----------
@@ -255,7 +298,7 @@ export function medForm(m) {
     ${F.text('name', 'Name', m.name, 'required')}
     <div data-k="injection" ${inj ? '' : 'hidden'}>
       <div class="grid2">${F.num('conc', 'Usual strength (mg/mL)', m.conc, 'min="0"')}${F.num('dose', 'Dose (mg)', now.dose, 'min="0"')}</div>
-      <div class="grid2" style="margin-top:14px">${F.num('interval', 'Every (days)', now.interval || 7, 'min="1"')}${F.date('eff', isNew ? 'First dose on' : 'Dose change starts', today())}</div>
+      <div class="grid2" style="margin-top:14px">${F.num('interval', 'Every (days)', now.interval || 7, 'min="1" max="365" step="1" inputmode="numeric"')}${F.date('eff', isNew ? 'First dose on' : 'Dose change starts', today())}</div>
       ${next ? `<p class="hint"><b>Changing to ${next.dose} mg every ${next.interval} days on ${U.fmt(next.date)}.</b> Edit or delete that from the Journal.</p>` : ''}
       <p class="hint">If you change the dose or schedule, Bloom uses it from the date you pick and keeps the history for your charts.</p>
       <fieldset style="margin-top:14px"><legend>Sites you rotate through</legend><div class="chips">${ALL_SITES.map(s => F.chip('sites', s, m.sites?.includes(s), 'checkbox', cap(siteName(s)))).join('')}</div></fieldset>
@@ -313,7 +356,7 @@ export function medForm(m) {
 export function regimenForm(rec) {
   const m = med(rec.medId);
   sheet('Dose change', `<p class="sm mut">${esc(m?.name || 'Medication')}</p>${F.date('date', 'Starts', rec.date, 'required')}
-    <div class="grid2">${F.num('dose', 'Dose (mg)', rec.dose, 'required min="0"')}${F.num('interval', 'Every (days)', rec.interval, 'required min="1"')}</div>`, async fd => {
+    <div class="grid2">${F.num('dose', 'Dose (mg)', rec.dose, 'required min="0"')}${F.num('interval', 'Every (days)', rec.interval, 'required min="1" max="365" step="1" inputmode="numeric"')}</div>`, async fd => {
     await put({ ...rec, date: fd.get('date'), dose: U.num(fd.get('dose')), interval: U.num(fd.get('interval')) || 7 }); rerender(); toast('Saved');
   }, { del: deleter(rec, 'Dose change') });
 }
@@ -340,7 +383,7 @@ export function vialForm(v, medId) {
     await put({ ...v, conc: U.num(fd.get('conc')), totalMl: U.num(fd.get('totalMl')), remainMl: U.num(fd.get('remainMl')), date: fd.get('date'), exp: fd.get('exp'), lot: fd.get('lot').trim(), done: !!fd.get('done') });
     rerender(); toast('Vial saved');
   }, {
-    del: isNew ? null : deleter(v, 'Vial'),
+    draft: { type: 'vial', id: v.id, med: m.id }, del: isNew ? null : deleter(v, 'Vial'),
     init: f => {
       if (isNew) f.totalMl.addEventListener('input', () => f.remainMl.value = f.totalMl.value);
       const upd = () => { const c = U.num(f.conc.value), d = doseOn(m).dose; $('#vwarn', f).innerHTML = c && d ? `Your ${d} mg dose is ${U.r3(d / c)} mL from this vial.${m.conc && c !== m.conc ? ` <b class="wr">Different from your usual ${m.conc} mg/mL. Check the label.</b>` : ''}` : ''; };
@@ -380,17 +423,17 @@ export async function processImage(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 
-export function shootForm(onlyPose) {
-  const shots = {};
-  const lastOf = k => L('photo').find(p => p.pose === k);
+export function shootForm(onlyPose, shots = {}) {
+  const lastOf = k => L('photo').find(p => p.pose === k), look = s => s ? `style="background:center/cover url(${s.thumb})"` : '';
   const poses = onlyPose ? POSES.filter(p => p.k === onlyPose) : POSES;
   const body = `${F.date('date', 'Date', today(), `required max="${today()}"`)}
-    <p class="note sm">Same spot, same light, same distance, similar clothes. Your last photo of each pose is on the left to line up with. Take as many or as few as you like.</p>
+    <p class="note sm">Same spot, same light, same distance, similar clothes. ${hasCamera() ? 'The camera shows your last photo faintly, so you can line up with it.' : 'Your last photo of each pose is on the left to line up with.'} Take as many or as few as you like.</p>
     <div>${poses.map(p => {
       const last = lastOf(p.k);
       return `<div class="pose"><div class="ref">${last ? `<img src="${last.thumb}" alt="Last ${esc(p.l)} photo">` : 'No photo yet'}</div>
         <div><b>${esc(p.l)}</b><p class="xs mut">${esc(p.tip)}</p>${last ? `<p class="xs mut">Last: ${U.fmt(last.date)}</p>` : ''}</div>
-        <label class="btn soft take" data-slot="${p.k}">Take<input type="file" accept="image/*" data-pose="${p.k}" aria-label="Take ${esc(p.l.toLowerCase())} photo"></label></div>`;
+        ${hasCamera() ? `<button type="button" class="btn soft take" data-slot="${p.k}" ${look(shots[p.k])} aria-label="${shots[p.k] ? 'Retake' : 'Take'} ${esc(p.l.toLowerCase())} photo">${shots[p.k] ? '' : 'Take'}</button>`
+          : `<label class="btn soft take" data-slot="${p.k}" ${look(shots[p.k])}><span>${shots[p.k] ? '' : 'Take'}</span><input type="file" accept="image/*" data-pose="${p.k}" aria-label="Take ${esc(p.l.toLowerCase())} photo"></label>`}</div>`;
     }).join('')}</div>
     ${F.text('note', 'Note (optional)', '', 'placeholder="How you felt, what you were wearing…"')}`;
   sheet('New photos', body, async fd => {
@@ -407,20 +450,23 @@ export function shootForm(onlyPose) {
     rerender();
     toast(`${ks.length} photo${ks.length > 1 ? 's' : ''} saved in Bloom`, 'Save to Photos', () => shareOrDownload(files), 9000);
   }, {
-    saveLabel: 'Save',
-    init: f => f.addEventListener('change', async e => {
-      const inp = e.target.closest('input[type=file]');
-      if (!inp?.files?.[0]) return;
-      const k = inp.dataset.pose, lab = f.querySelector(`[data-slot="${k}"]`);
-      lab.firstChild.textContent = '…';
-      try {
-        shots[k] = await processImage(inp.files[0]);
-        lab.style.background = `center/cover url(${shots[k].thumb})`;
-        lab.firstChild.textContent = '';
-        lab.setAttribute('aria-label', 'Retake');
-      } catch (err) { console.error(err); lab.firstChild.textContent = 'Take'; toast("Couldn't read that photo"); }
-      inp.value = '';
-    })
+    saveLabel: 'Save', undo: () => Object.keys(shots).length && (() => shootForm(onlyPose, shots)),
+    init: f => {
+      const add = async (k, file) => {
+        const b = $(`[data-slot="${k}"]`, f), w = b.querySelector('span') || b; w.textContent = '…';
+        try {
+          shots[k] = await processImage(file);
+          b.style.background = `center/cover url(${shots[k].thumb})`; w.textContent = '';
+          (b.querySelector('input') || b).setAttribute('aria-label', `Retake ${poseName(k).toLowerCase()} photo`);
+        } catch (err) { console.error(err); w.textContent = shots[k] ? '' : 'Take'; toast("Couldn't read that photo"); }
+      };
+      f.addEventListener('change', async e => { const i = e.target.closest('input[type=file]'); if (i?.files?.[0]) { await add(i.dataset.pose, i.files[0]); i.value = ''; } });
+      f.addEventListener('click', async e => {
+        const b = e.target.closest('button[data-slot]'); if (!b) return;
+        const k = b.dataset.slot, last = lastOf(k), p = POSES.find(x => x.k === k), pic = await takePhoto({ label: p.l, tip: p.tip, guide: last && (await blobUrl(last.id).catch(() => null) || last.thumb) });
+        if (pic) await add(k, pic);
+      });
+    }
   });
 }
 
@@ -455,6 +501,16 @@ export function quickAdd() {
       ({ inj: () => injForm(), checkin: () => checkinForm(), weekly: () => weeklyForm(), shoot: () => shootForm(), lab: () => labForm(), appt: () => apptForm(), question: () => questionForm(), first: () => firstForm() })[b.dataset.q]();
     })
   });
+}
+
+// Open a form again with what was typed in it before.
+const OPEN = {
+  injection: d => injForm(find(d.id), d.med), checkin: d => checkinForm(find(d.id)), weekly: d => weeklyForm(find(d.id)), lab: d => labForm(find(d.id)),
+  appt: d => apptForm(find(d.id)), question: d => questionForm(find(d.id)), first: d => firstForm(find(d.id)), vial: d => vialForm(find(d.id), d.med)
+};
+export function reopen(d) {
+  if (!OPEN[d?.type] || (d.id && !find(d.id))) { clearDraft(d); rerender(); return; }
+  resumeWith(d, () => OPEN[d.type](d));
 }
 
 export const FORMS = { injection: r => injForm(r), checkin: r => checkinForm(r), weekly: r => weeklyForm(r), lab: r => labForm(r), appt: r => apptForm(r), question: r => questionForm(r), first: r => firstForm(r), photo: r => photoView(r), vial: r => vialForm(r), regimen: r => regimenForm(r) };
