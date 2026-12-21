@@ -17,4 +17,4 @@ Settings → Import entries accepts `{"app":"bloom-import","records":[...],"labs
 `{"type":"lab","date":"2026-12-17","vals":{"e2":145,"t":160,"k":4.6},"timing":"trough","note":""}`
 
 ## Apple Health
-Web apps can't read HealthKit, so Bloom uses an iOS Shortcut named "Bloom Health Sync" that copies recent samples to the clipboard, one per line as `type;date;value unit` (types: weight, sys, dia, hr, fat). Bloom → More → Apple Health has the build steps and the Paste button.
+Web apps can't read HealthKit, so Bloom uses an iOS Shortcut named "Bloom Health Sync" that copies recent samples to the clipboard, one per line as `type;date;value unit` (types: weight, sys, dia, hr, fat). Sleep lines are `sleep;start;end;stage` with ISO 8601 date-times; Bloom merges overlapping segments and totals time asleep per wake-up date. Bloom → More → Apple Health has the build steps and the Paste button.

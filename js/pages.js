@@ -14,7 +14,7 @@ export function vMore() {
     ['appts', 'Appointments and questions', 'Visits, and questions to bring'],
     ['milestones', 'Milestones and firsts', 'Anniversaries and moments to keep'],
     ['summary', 'Summary for your doctor', 'One page to share at appointments'],
-    ['health', 'Apple Health', 'Bring in weight, blood pressure, heart rate'],
+    ['health', 'Apple Health', 'Bring in weight, blood pressure, heart rate, sleep'],
     ['reminders', 'Reminders', 'Add dose reminders to Calendar'],
     ['settings', 'Settings and backup', 'Passcode, check-in items, backup']
   ];
@@ -144,6 +144,8 @@ function buildSummary(from) {
   if (wts.length) body.push(['Weight', `${wts[0].weight} → ${wts.at(-1).weight} ${wu()}`]);
   const bp = [...cis, ...L('health').filter(inR)].filter(c => c.sys != null);
   const hrs = L('health').filter(h => h.hr != null && inR(h));
+  const sls = L('health').filter(h => h.sleep != null && inR(h));
+  if (sls.length) body.push(['Sleep', `average ${U.r1(U.avg(sls.map(h => h.sleep)))} hours a night (${sls.length} nights, Apple Health)`]);
   if (hrs.length) body.push(['Resting heart rate', `average ${Math.round(U.avg(hrs.map(h => h.hr)))} bpm (${hrs.length} days, Apple Health)`]);
   if (bp.length) body.push(['Blood pressure', `average ${Math.round(U.avg(bp.map(c => c.sys)))}/${Math.round(U.avg(bp.filter(c => c.dia != null).map(c => c.dia)) || 0)} (${bp.length} readings, lowest ${Math.min(...bp.map(c => c.sys))} top)`]);
   const wk = L('weekly').filter(inR).reverse();
@@ -381,8 +383,11 @@ export function vSetup() {
 // ---------- Apple Health, via a Shortcut that copies readings to the clipboard ----------
 // Each line: type;date;value unit   e.g.  weight;2026-12-20;172.4 lb
 export const SHORTCUT = 'Bloom Health Sync';
-const HT = { weight: 'weight', bodyweight: 'weight', w: 'weight', sys: 'sys', systolic: 'sys', bloodpressuresystolic: 'sys', dia: 'dia', diastolic: 'dia', bloodpressurediastolic: 'dia', hr: 'hr', resting: 'hr', restinghr: 'hr', restingheartrate: 'hr', fat: 'fat', bodyfat: 'fat', bodyfatpercentage: 'fat' };
+const HT = { weight: 'weight', bodyweight: 'weight', w: 'weight', sys: 'sys', systolic: 'sys', bloodpressuresystolic: 'sys', dia: 'dia', diastolic: 'dia', bloodpressurediastolic: 'dia', hr: 'hr', resting: 'hr', restinghr: 'hr', restingheartrate: 'hr', fat: 'fat', bodyfat: 'fat', bodyfatpercentage: 'fat', sleep: 'sleep', sleepanalysis: 'sleep' };
 const HN = { weight: 'weight', sys: 'blood pressure (top)', dia: 'blood pressure (bottom)', hr: 'resting heart rate', fat: 'body fat' };
+const fixDate = s => s.replace(/\s+at\s+/i, ' ').replace(/\u202f/g, ' ');
+// Total length of overlapping [start, end] intervals (iPhone and Watch often record the same sleep twice).
+const union = a => { a.sort((x, y) => x[0] - y[0]); let tot = 0, cs = null, ce = null; for (const [s, e] of a) { if (ce == null || s > ce) { if (ce != null) tot += ce - cs; cs = s; ce = e; } else ce = Math.max(ce, e); } if (ce != null) tot += ce - cs; return tot; };
 function toYmd(s) {
   const m = s.match(/\d{4}-\d{2}-\d{2}/);
   if (m) return m[0];
@@ -390,12 +395,20 @@ function toYmd(s) {
   return isNaN(d) ? null : U.ymd(d);
 }
 export function parseHealth(txt) {
-  const days = {}, counts = {};
+  const days = {}, counts = {}, segs = {};
   let n = 0;
   for (const raw of String(txt || '').split(/\r?\n/)) {
     const parts = raw.split(';').map(x => x.trim());
     if (parts.length < 3) continue;
     const type = HT[parts[0].toLowerCase().replace(/[^a-z]/g, '')];
+    if (type === 'sleep') {
+      // sleep;start;end;stage  -> counted toward the morning you woke up
+      const s = new Date(fixDate(parts[1])), e = new Date(fixDate(parts[2] || '')), stage = parts.slice(3).join(' ');
+      if (isNaN(s) || isNaN(e) || e <= s || e - s > 16 * 36e5 || /awake/i.test(stage)) continue;
+      const g = segs[U.ymd(e)] ||= { asleep: [], inbed: [] };
+      g[/bed/i.test(stage) ? 'inbed' : 'asleep'].push([+s, +e]);
+      continue;
+    }
     const date = type && toYmd(parts[1]);
     const m = date && parts.slice(2).join(' ').match(/(-?\d+(?:[.,]\d+)?)\s*([a-zA-Z%]*)/);
     if (!m) continue;
@@ -412,6 +425,13 @@ export function parseHealth(txt) {
     counts[type] = (counts[type] || 0) + 1;
     n++;
   }
+  for (const [d, g] of Object.entries(segs)) {
+    const ms = g.asleep.length ? union(g.asleep) : union(g.inbed);
+    if (ms <= 0) continue;
+    (days[d] ||= {}).sleep = [U.r1(ms / 36e5)];
+    counts.sleep = (counts.sleep || 0) + 1;
+    n++;
+  }
   return { days, counts, n };
 }
 async function finishHealth({ days, n }) {
@@ -426,7 +446,7 @@ async function finishHealth({ days, n }) {
 }
 function healthSheet(res) {
   if (res.n) {
-    sheet('From Apple Health', `<p>Found:</p><ul>${Object.entries(res.counts).map(([k, v]) => `<li>${U.plural(v, HN[k] + ' reading')}</li>`).join('')}</ul>
+    sheet('From Apple Health', `<p>Found:</p><ul>${Object.entries(res.counts).map(([k, v]) => `<li>${k === 'sleep' ? U.plural(v, 'night of sleep', 'nights of sleep') : U.plural(v, HN[k] + ' reading')}</li>`).join('')}</ul>
       <p class="sm mut">Covering ${U.plural(Object.keys(res.days).length, 'day')}. Readings already in Bloom for those days are updated, not doubled.</p>`, () => finishHealth(res), { saveLabel: 'Import' });
   } else {
     sheet('Paste from Apple Health', `<p class="sm">Bloom didn't find Health readings on the clipboard. Run the shortcut again, or long-press the box below and choose Paste.</p>${F.area('t', 'Health data', '', 'style="min-height:30vh" placeholder="weight;2026-12-20;172.4 lb"')}`, async fd => {
@@ -452,7 +472,7 @@ export function vHealth() {
   return `${top('Apple Health', 'more')}
     <div class="wrap stack" style="margin-top:8px">
       <div class="card pk"><p>iPhone only lets App Store apps read Health directly, so Bloom uses a shortcut as a bridge. The shortcut copies your recent readings and Bloom pastes them in. Nothing goes anywhere else.</p></div>
-      <div class="card"><div class="row sb"><div><h3>${s.healthSync ? `Last synced ${U.rel(s.healthSync)}` : 'Not synced yet'}</h3><p class="sm mut">${hl.length ? `${U.plural(hl.length, 'day')} of readings in Bloom` : 'Weight, blood pressure, resting heart rate, body fat'}</p></div></div>
+      <div class="card"><div class="row sb"><div><h3>${s.healthSync ? `Last synced ${U.rel(s.healthSync)}` : 'Not synced yet'}</h3><p class="sm mut">${hl.length ? `${U.plural(hl.length, 'day')} of readings in Bloom` : 'Weight, blood pressure, resting heart rate, body fat, sleep'}</p></div></div>
         <button class="btn em wide" style="margin-top:14px" data-a="hrun">1 · Get my Health data</button>
         <button class="btn pk wide" style="margin-top:10px" data-a="hpaste">2 · Paste it into Bloom</button>
         <p class="xs mut" style="margin-top:10px">Step 1 opens Shortcuts. When it's done, tap "◀ Bloom" at the top left of the screen to come back, then tap the Paste button or the reminder that pops up.</p></div>
@@ -463,10 +483,11 @@ export function vHealth() {
           ${step(3, 'Add "Repeat with Each".', 'It picks up the Health Samples on its own.')}
           ${step(4, 'Inside the repeat, add a "Text" action and fill it in like this:', '<code>weight;</code><i>Start Date</i><code>;</code><i>Value</i> <i>Unit</i><br>For each italic part, tap <b>Repeat Item</b> above the keyboard, then tap the blue Repeat Item bubble and pick Start Date, Value or Unit. For Start Date also set the date format to <b>ISO 8601</b>. The ; is on the 123 keyboard.')}
           ${step(5, 'Do the same three actions again (after "End Repeat") for each of these, if you track them:', 'Blood Pressure Systolic, starting the text with <code>sys;</code><br>Blood Pressure Diastolic, starting with <code>dia;</code><br>Resting Heart Rate, starting with <code>hr;</code><br>Body Fat Percentage, starting with <code>fat;</code>')}
-          ${step(6, 'At the end, add one more "Text" action.', 'Tap <b>Select Variable</b> and put in each <b>Repeat Results</b>, one per line (there\'s one for each block).')}
-          ${step(7, 'Add "Copy to Clipboard".', '')}
-          ${step(8, 'Add "Show Notification" saying something like:', '"Copied. Tap ◀ Bloom at the top left, then Paste."')}
-          ${step(9, 'Tap Done. Then come back here and tap step 1.', 'The first time, Shortcuts asks for permission to read Health. Tap Allow.')}
+          ${step(6, 'Sleep is slightly different. Add "Find Health Samples" for Sleep Analysis (same 30-day filter and sort), then "Repeat with Each", and inside it a Text action like this:', '<code>sleep;</code><i>Start Date</i><code>;</code><i>End Date</i><code>;</code><i>Value</i><br>For both dates choose the <b>ISO 8601</b> format and turn on <b>Include ISO 8601 Time</b>. Bloom adds up the time asleep for each night, skips time awake, and ignores duplicates from your Watch and iPhone.')}
+          ${step(7, 'At the end, add one more "Text" action.', 'Tap <b>Select Variable</b> and put in each <b>Repeat Results</b>, one per line (there\'s one for each block).')}
+          ${step(8, 'Add "Copy to Clipboard".', '')}
+          ${step(9, 'Add "Show Notification" saying something like:', '"Copied. Tap ◀ Bloom at the top left, then Paste."')}
+          ${step(10, 'Tap Done. Then come back here and tap step 1.', 'The first time, Shortcuts asks for permission to read Health. Tap Allow.')}
         </ol>
         <p class="xs mut" style="margin-top:12px">Each line the shortcut copies looks like <code>weight;2026-12-20;172.4 lb</code>. Bloom converts kg and lb to the units you picked.</p></details>
     </div>`;
