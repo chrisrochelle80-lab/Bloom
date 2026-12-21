@@ -428,7 +428,9 @@ export function parseHealth(txt) {
       // sleep;start;end;stage  -> counted toward the morning you woke up
       const s = new Date(fixDate(parts[1])), e = new Date(fixDate(parts[2] || '')), stage = parts.slice(3).join(' ');
       if (isNaN(s) || isNaN(e) || e <= s || e - s > 16 * 36e5 || /awake/i.test(stage)) continue;
-      const g = segs[U.ymd(e)] ||= { asleep: [], inbed: [] };
+      // File each segment under the morning you woke up: anything ending after 6 PM belongs to the next day.
+      const wake = new Date(e); if (wake.getHours() >= 18) wake.setDate(wake.getDate() + 1);
+      const g = segs[U.ymd(wake)] ||= { asleep: [], inbed: [] };
       g[/bed/i.test(stage) ? 'inbed' : 'asleep'].push([+s, +e]);
       continue;
     }
