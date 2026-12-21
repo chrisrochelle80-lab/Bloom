@@ -394,7 +394,30 @@ function toYmd(s) {
   const d = new Date(s.replace(/\s+at\s+/i, ' ').replace(/\u202f/g, ' '));
   return isNaN(d) ? null : U.ymd(d);
 }
+// Loop-free shortcut format: a header line like "weight dates", then one item per line, then
+// "weight values", and so on. Items are matched up by position.
+// Headers: <type> dates|values|units, and for sleep: sleep starts|ends|stages.
+function sectionsToLines(txt) {
+  const sec = {};
+  let cur = null, found = false;
+  for (const raw of String(txt || '').split(/\r?\n/)) {
+    const l = raw.trim();
+    const h = l.match(/^\W*([a-z ]+?)\s+(dates?|starts?|ends?|values?|units?|stages?)\W*$/i);
+    const t = h && HT[h[1].toLowerCase().replace(/[^a-z]/g, '')];
+    if (t) { cur = (sec[t] ||= {})[h[2].toLowerCase().replace(/s$/, '')] = []; found = true; continue; }
+    if (cur && l && !l.includes(';')) cur.push(l);
+    else if (l.includes(';')) cur = null;
+  }
+  if (!found) return '';
+  const out = [];
+  for (const [t, f] of Object.entries(sec)) {
+    if (t === 'sleep') (f.start || []).forEach((st, i) => f.end?.[i] && out.push(`sleep;${st};${f.end[i]};${f.stage?.[i] || ''}`));
+    else (f.date || []).forEach((d, i) => f.value?.[i] != null && out.push(`${t};${d};${f.value[i]} ${f.unit?.[i] || ''}`.trim()));
+  }
+  return out.join('\n');
+}
 export function parseHealth(txt) {
+  txt = String(txt || '') + '\n' + sectionsToLines(txt);
   const days = {}, counts = {}, segs = {};
   let n = 0;
   for (const raw of String(txt || '').split(/\r?\n/)) {
@@ -476,19 +499,16 @@ export function vHealth() {
         <button class="btn em wide" style="margin-top:14px" data-a="hrun">1 · Get my Health data</button>
         <button class="btn pk wide" style="margin-top:10px" data-a="hpaste">2 · Paste it into Bloom</button>
         <p class="xs mut" style="margin-top:10px">Step 1 opens Shortcuts. When it's done, tap "◀ Bloom" at the top left of the screen to come back, then tap the Paste button or the reminder that pops up.</p></div>
-      <details ${first ? 'open' : ''} class="card"><summary class="b">One-time setup: build the shortcut (about 10 minutes)</summary>
+      <details ${first ? 'open' : ''} class="card"><summary class="b">One-time setup: build the shortcut (about 5 minutes)</summary>
         <ol style="padding-left:20px;margin:6px 0 0">
-          ${step(1, 'Open the Shortcuts app, tap +, and name the shortcut exactly:', `<b>${SHORTCUT}</b> (tap the name at the top to rename it).`)}
-          ${step(2, 'Weight. Add the action "Find Health Samples".', 'Tap the type and pick <b>Weight</b>. Tap <b>Add Filter</b> and set it to <b>Start Date · is in the last · 30 days</b>. Set Sort by <b>Start Date</b>, Order <b>Oldest First</b>.')}
-          ${step(3, 'Add "Repeat with Each".', 'It picks up the Health Samples on its own.')}
-          ${step(4, 'Inside the repeat, add a "Text" action and fill it in like this:', '<code>weight;</code><i>Start Date</i><code>;</code><i>Value</i> <i>Unit</i><br>For each italic part, tap <b>Repeat Item</b> above the keyboard, then tap the blue Repeat Item bubble and pick Start Date, Value or Unit. For Start Date also set the date format to <b>ISO 8601</b>. The ; is on the 123 keyboard.')}
-          ${step(5, 'Do the same three actions again (after "End Repeat") for each of these, if you track them:', 'Blood Pressure Systolic, starting the text with <code>sys;</code><br>Blood Pressure Diastolic, starting with <code>dia;</code><br>Resting Heart Rate, starting with <code>hr;</code><br>Body Fat Percentage, starting with <code>fat;</code>')}
-          ${step(6, 'Sleep is slightly different. Add "Find Health Samples" for Sleep Analysis (same 30-day filter and sort), then "Repeat with Each", and inside it a Text action like this:', '<code>sleep;</code><i>Start Date</i><code>;</code><i>End Date</i><code>;</code><i>Value</i><br>For both dates choose the <b>ISO 8601</b> format and turn on <b>Include ISO 8601 Time</b>. Bloom adds up the time asleep for each night, skips time awake, and ignores duplicates from your Watch and iPhone.')}
-          ${step(7, 'At the end, add one more "Text" action.', 'Tap <b>Select Variable</b> and put in each <b>Repeat Results</b>, one per line (there\'s one for each block).')}
-          ${step(8, 'Add "Copy to Clipboard".', '')}
-          ${step(9, 'Add "Show Notification" saying something like:', '"Copied. Tap ◀ Bloom at the top left, then Paste."')}
-          ${step(10, 'Tap Done. Then come back here and tap step 1.', 'The first time, Shortcuts asks for permission to read Health. Tap Allow.')}
+          ${step(1, 'Open Shortcuts, tap +, and name the shortcut exactly:', `<b>${SHORTCUT}</b> (tap the name at the top to rename it).`)}
+          ${step(2, 'Add six "Find Health Samples" actions, one for each of:', '<b>Weight</b>, <b>Blood Pressure Systolic</b>, <b>Blood Pressure Diastolic</b>, <b>Resting Heart Rate</b>, <b>Body Fat Percentage</b>, <b>Sleep Analysis</b>.<br>In each, tap <b>Add Filter</b> and set <b>Start Date · is in the last · 14 days</b>. Skip any type you don\'t track.')}
+          ${step(3, 'Add one "Text" action and type these headings, each on its own line, with the matching item under it:', `<code>weight dates</code> → Weight samples · Start Date<br><code>weight values</code> → Weight samples · Value<br><code>weight units</code> → Weight samples · Unit<br><code>sys dates</code> / <code>sys values</code> → Systolic samples<br><code>dia dates</code> / <code>dia values</code> → Diastolic samples<br><code>hr dates</code> / <code>hr values</code> → Resting Heart Rate samples<br><code>fat dates</code> / <code>fat values</code> → Body Fat samples<br><code>sleep starts</code> → Sleep samples · Start Date<br><code>sleep ends</code> → Sleep samples · End Date<br><code>sleep stages</code> → Sleep samples · Value`)}
+          ${step(4, 'How to put an item under a heading:', 'Tap the empty line, tap <b>Select Variable</b>, and tap the output of the right Find Health Samples action. Then tap the blue bubble you just added and pick <b>Start Date</b>, <b>End Date</b>, <b>Value</b> or <b>Unit</b>. For dates, also set the format to <b>ISO 8601</b>, and for sleep turn on <b>Include ISO 8601 Time</b>.')}
+          ${step(5, 'Add "Copy to Clipboard".', '')}
+          ${step(6, 'Add "Show Notification" saying something like:', '"Copied. Tap ◀ Bloom at the top left, then Paste."')}
+          ${step(7, 'Tap Done, then come back here and tap step 1.', 'The first time, Shortcuts asks to read Health. Tap Allow. Sync at least every two weeks so nothing is missed. Bloom never doubles up readings.')}
         </ol>
-        <p class="xs mut" style="margin-top:12px">Each line the shortcut copies looks like <code>weight;2026-12-20;172.4 lb</code>. Bloom converts kg and lb to the units you picked.</p></details>
+        <p class="xs mut" style="margin-top:12px">There are no "Repeat" actions in this version, so it runs in a second or two. Bloom matches each date to its value by order and converts kg and lb to your units.</p></details>
     </div>`;
 }
