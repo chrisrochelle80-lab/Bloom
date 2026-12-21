@@ -88,7 +88,7 @@ export const DEF = () => ({
     { k: 'temp', l: 'Feeling cold' }, { k: 'emotion', l: 'Emotional range' }
   ],
   measures: [
-    { k: 'bust', l: 'Bust' }, { k: 'underbust', l: 'Underbust' }, { k: 'waist', l: 'Waist' }, { k: 'hips', l: 'Hips' },
+    { k: 'bust', l: 'Bust' }, { k: 'underbust', l: 'Underbust' }, { k: 'waist', l: 'Waist' }, { k: 'belly', l: 'Belly' }, { k: 'hips', l: 'Hips' },
     { k: 'thigh', l: 'Thigh' }, { k: 'arm', l: 'Upper arm' }, { k: 'shoulders', l: 'Shoulders' }
   ],
   labs: [

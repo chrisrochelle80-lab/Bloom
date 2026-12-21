@@ -221,7 +221,7 @@ export function checkinForm(rec) {
 
 // ---------- weekly body check ----------
 // Measuring the same place each time matters more than which place.
-const WHERE = { bust: 'fullest part', underbust: 'just below, snug', waist: 'narrowest part', hips: 'widest part', thigh: 'widest part', arm: 'halfway, relaxed', shoulders: 'widest part' };
+const WHERE = { bust: 'fullest part', underbust: 'just below, snug', waist: 'narrowest part', belly: 'at your belly button', hips: 'widest part', thigh: 'widest part', arm: 'halfway, relaxed', shoulders: 'widest part' };
 export function weeklyForm(rec) {
   const s = S.set, isNew = !rec;
   const prev = L('weekly').find(r => !rec || r.id !== rec.id);
