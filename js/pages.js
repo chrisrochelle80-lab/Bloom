@@ -3,7 +3,7 @@ import { DB } from './db.js';
 import * as U from './util.js';
 import {
   S, L, F, find, med, injMeds, pillMeds, vol, nextDue, dosesLeft, pillDaysLeft, vials, milestones, top, after, sheet, toast,
-  put, saveSet, rerender, DEF, INJ_NAMES, FREQ, SLOTS, LEVELS, wu, lu, shareOrDownload, standalone, closeSheet
+  put, saveSet, rerender, DEF, INJ_NAMES, FREQ, SLOTS, WD, weekly, freqText, dosesExpected, nextDueDay, LEVELS, wu, lu, shareOrDownload, standalone, closeSheet
 } from './core.js';
 const { $, $$, esc } = U;
 
@@ -73,7 +73,7 @@ export function vMeds() {
   }).join('');
   const pillCards = S.set.meds.filter(m => m.kind === 'pill').map(m => {
     const d = pillDaysLeft(m);
-    return `<div class="card ${m.active === false ? 'line' : ''}"><div class="row sb"><div><h3>${esc(m.name)}</h3><p class="sm mut">${esc(m.strength || '')} · ${FREQ.find(f => f[0] === m.slots.length)?.[1] || ''}${m.perDose > 1 ? ` · ${m.perDose} per dose` : ''}${m.note ? ` · ${esc(m.note)}` : ''}${m.active === false ? ' · stopped' : ''}</p></div><button class="btn sm soft" data-a="med" data-id="${m.id}">Edit</button></div>
+    return `<div class="card ${m.active === false ? 'line' : ''}"><div class="row sb"><div><h3>${esc(m.name)}</h3><p class="sm mut">${esc(m.strength || '')} · ${freqText(m)}${m.perDose > 1 ? ` · ${m.perDose} per dose` : ''}${m.note ? ` · ${esc(m.note)}` : ''}${m.active === false ? ' · stopped' : ''}</p></div><button class="btn sm soft" data-a="med" data-id="${m.id}">Edit</button></div>
       <div class="row sb" style="margin-top:10px"><p class="sm">${m.stock != null ? `<b>${m.stock}</b> on hand${d != null && m.slots.length ? ` · about ${U.plural(d, 'day')}` : ''}` : '<span class="mut">Not counting pills</span>'}</p><button class="btn sm pk" data-a="refill" data-id="${m.id}">+ Refill</button></div></div>`;
   }).join('');
   const sup = S.set.supplies.map(x => `<div class="row sb" style="padding:10px 0;border-top:1px solid var(--line)"><button data-a="supply" data-id="${x.id}" style="background:none;border:0;text-align:left;color:inherit;padding:0" class="grow"><b>${esc(x.name)}</b><p class="xs mut">${x.perInj} per injection</p></button>
@@ -145,7 +145,7 @@ function buildSummary(from) {
   const s = S.set, t = U.today(), inR = r => r.date >= from && r.date <= t;
   const secs = [];
   secs.push({ h: 'Overview', rows: [['Name', s.name || '—'], ['HRT start', `${U.fmt(s.startDate, { year: 1 })} (day ${U.diff(s.startDate, t) + 1})`], ['Period covered', `${U.fmt(from, { year: 1 })} to ${U.fmt(t, { year: 1 })}`]] });
-  secs.push({ h: 'Current medications', rows: s.meds.filter(m => m.active !== false).map(m => m.kind === 'injection' ? [m.name, `${m.dose} mg IM every ${m.interval} days (${m.conc} mg/mL, ${vol(m, m.dose)} mL)`] : [m.name, `${m.strength}, ${FREQ.find(f => f[0] === m.slots.length)?.[1].toLowerCase()}`]) });
+  secs.push({ h: 'Current medications', rows: s.meds.filter(m => m.active !== false).map(m => m.kind === 'injection' ? [m.name, `${m.dose} mg IM every ${m.interval} days (${m.conc} mg/mL, ${vol(m, m.dose)} mL)`] : [m.name, `${m.strength}, ${freqText(m).replace(/^./, c => c.toLowerCase())}`]) });
   const regs = L('regimen').filter(inR);
   if (regs.length) secs.push({ h: 'Dose changes', rows: regs.reverse().map(r => [U.fmt(r.date, { year: 1 }), `${med(r.medId)?.name || ''}: ${r.dose} mg every ${r.interval} days`]) });
   const inj = L('injection').filter(inR).reverse();
@@ -157,7 +157,8 @@ function buildSummary(from) {
     secs.push({ h: 'Injections', rows: [['Logged', String(inj.length)], ['On schedule', n ? `${ok} of ${n} intervals` : '—'], ['Sites', [...new Set(inj.map(r => r.site))].join(', ')], ['Average pain', pain != null ? `${U.r1(pain)} / 5` : '—'], ['Reactions', Object.entries(re).map(([k, v]) => `${k} ×${v}`).join(', ') || 'None noted']] });
   }
   const nd = U.diff(from < s.startDate ? s.startDate : from, t) + 1;
-  const pills = pillMeds().filter(m => m.slots.length).map(m => { const got = S.recs.filter(r => r.type === 'pill' && r.medId === m.id && inR(r) && r.date >= s.startDate).length; return [m.name, `${got} of ${m.slots.length * nd} doses logged`]; });
+  const pstart = from < s.startDate ? s.startDate : from;
+  const pills = pillMeds().filter(m => m.slots.length).map(m => { const got = S.recs.filter(r => r.type === 'pill' && r.medId === m.id && inR(r) && r.date >= s.startDate).length; return [m.name, `${got} of ${dosesExpected(m, pstart, t)} doses logged`]; });
   if (pills.length && nd > 0) secs.push({ h: 'Pills', rows: pills });
   const cis = L('checkin').filter(inR);
   if (cis.length) {
@@ -222,7 +223,8 @@ function ics() {
     let d = nextDue(m); if (d < U.today()) d = U.today();
     ev('inj-' + m.id, d, r.inj || '19:00', `FREQ=DAILY;INTERVAL=${m.interval || 7}`, s.remind.discreet ? 'Bloom' : `Injection day · ${m.dose} mg`, 'Open Bloom to log it.');
   }
-  if (s.remind.pills) for (const m of pillMeds()) m.slots.forEach(sl => ev(`pill-${m.id}-${sl}`, U.today(), r[sl] || '09:00', 'FREQ=DAILY', s.remind.discreet ? 'Bloom' : `${m.name} (${sl.toLowerCase()})`, 'Tap the pill in Bloom once taken.'));
+  const BYDAY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+  if (s.remind.pills) for (const m of pillMeds()) m.slots.forEach(sl => ev(`pill-${m.id}-${sl}`, nextDueDay(m), r[sl] || '09:00', weekly(m) ? `FREQ=WEEKLY;BYDAY=${m.days.map(d => BYDAY[d]).join(',')}` : 'FREQ=DAILY', s.remind.discreet ? 'Bloom' : `${m.name} (${sl.toLowerCase()})`, 'Tap the pill in Bloom once taken.'));
   lines.push('END:VCALENDAR');
   return lines.join('\r\n');
 }
@@ -365,7 +367,7 @@ export async function importForm(file) {
 }
 const medLine = m => m.kind === 'injection'
   ? `${m.dose ?? '?'} mg every ${m.interval ?? '?'} days${m.conc ? ` (${m.conc} mg/mL)` : ''}`
-  : [m.strength, FREQ.find(f => f[0] === m.slots?.length)?.[1].toLowerCase(), m.note].filter(Boolean).join(', ');
+  : [m.strength, freqText(m).replace(/^./, c => c.toLowerCase()), m.note].filter(Boolean).join(', ');
 // File meds: {kind:'pill'|'injection', name, strength, slots|freq, perDose, note, match:'regex'} or injection {conc, dose, interval}.
 function importMeds(list) {
   const add = [], check = [];
@@ -377,7 +379,7 @@ function importMeds(list) {
       || [...S.set.meds, ...add].find(x => re.test(x.name));
     const m = kind === 'injection'
       ? { id: U.uid(), kind, name: String(d.name), conc: U.num(d.conc), dose: U.num(d.dose), interval: U.num(d.interval) || 7, sites: ['L thigh', 'R thigh', 'L ventrogluteal', 'R ventrogluteal'], active: true }
-      : { id: U.uid(), kind, name: String(d.name), strength: String(d.strength || ''), slots: Array.isArray(d.slots) ? d.slots : (SLOTS[d.freq] ?? SLOTS[1]), perDose: U.num(d.perDose) || 1, stock: null, refillAt: 7, active: true, ...(d.note ? { note: String(d.note) } : {}) };
+      : { id: U.uid(), kind, name: String(d.name), strength: String(d.strength || ''), slots: Array.isArray(d.days) && d.days.length ? ['Daily'] : Array.isArray(d.slots) ? d.slots : (SLOTS[d.freq] ?? SLOTS[1]), ...(Array.isArray(d.days) && d.days.length ? { days: d.days.map(Number).filter(n => n >= 0 && n < 7) } : {}), perDose: U.num(d.perDose) || 1, stock: null, refillAt: 7, active: true, ...(d.note ? { note: String(d.note) } : {}) };
     if (have) check.push([`${d.name}: ${medLine(m)}`, `${have.name || 'Injection'}: ${medLine(have)}`]);
     else add.push(m);
   }
@@ -433,7 +435,7 @@ export function vSetup() {
       </div>
       <div class="formsec"><h3>Pills</h3>
         ${pills.map((m, i) => `<div class="card stack"><label class="row"><input type="checkbox" name="pa${i}" checked style="width:24px;height:24px;accent-color:var(--em)"> <b>Track this one</b></label>
-          <div class="grid2">${F.text('pn' + i, 'Name', m.name)}${F.text('ps' + i, 'Strength', m.strength)}</div>${F.sel('pf' + i, 'How often', FREQ, m.slots.length)}</div>`).join('')}
+          <div class="grid2">${F.text('pn' + i, 'Name', m.name)}${F.text('ps' + i, 'Strength', m.strength)}</div>${F.sel('pf' + i, 'How often', FREQ.filter(f => f[0] !== 7), m.slots.length)}</div>`).join('')}
         <p class="hint">You can add more medications, pill counts and refills later under More.</p>
       </div>
       <div class="formsec"><h3>Units</h3>${F.sel('units', 'For weight and measurements', [['imperial', 'Pounds and inches'], ['metric', 'Kilograms and centimetres']], s.units)}</div>

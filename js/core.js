@@ -7,7 +7,8 @@ export const S = { set: null, recs: [], urls: new Map(), ui: {} };
 
 export const ALL_SITES = ['L thigh', 'R thigh', 'L ventrogluteal', 'R ventrogluteal', 'L dorsogluteal', 'R dorsogluteal', 'L deltoid', 'R deltoid', 'L abdomen', 'R abdomen'];
 export const INJ_NAMES = ['Estradiol valerate', 'Estradiol cypionate', 'Estradiol enanthate', 'Testosterone cypionate', 'Testosterone enanthate'];
-export const FREQ = [[0, 'As needed'], [1, 'Once a day'], [2, 'Twice a day'], [3, 'Three times a day']];
+export const FREQ = [[0, 'As needed'], [1, 'Once a day'], [2, 'Twice a day'], [3, 'Three times a day'], [7, 'Days of the week']];
+export const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const SLOTS = { 0: [], 1: ['Daily'], 2: ['Morning', 'Evening'], 3: ['Morning', 'Midday', 'Evening'] };
 export const LEVELS = ['None', 'Slight', 'Noticeable', 'Big'];
 export const POSES = [
@@ -104,8 +105,24 @@ export function dosesLeft(m) {
   if (!vs.length || !v) return null;
   return vs.reduce((n, x) => n + Math.floor((x.remainMl + 1e-6) / v), 0);
 }
+// Pills can run daily (slots per day) or on chosen weekdays (m.days = [0-6], one dose on each).
+export const weekly = m => !!m.days?.length;
+export const freqKey = m => weekly(m) ? 7 : m.slots.length;
+export const dueOn = (m, date) => !weekly(m) || m.days.includes(U.pd(date).getDay());
+export const nextDueDay = (m, from = U.today()) => { for (let i = 0; i < 7; i++) { const d = U.add(from, i); if (dueOn(m, d)) return d; } return from; };
+export function freqText(m) {
+  if (!weekly(m)) return FREQ.find(f => f[0] === m.slots.length)?.[1] || '';
+  const n = m.days.length;
+  return `${['Once', 'Twice', 'Three times'][n - 1] || n + ' times'} a week (${[...m.days].sort().map(d => WD[d]).join(', ')})`;
+}
+// doses expected between two dates, inclusive
+export function dosesExpected(m, from, to) {
+  if (!weekly(m)) return m.slots.length * Math.max(0, U.diff(from, to) + 1);
+  let n = 0; for (let d = from; d <= to; d = U.add(d, 1)) if (dueOn(m, d)) n++;
+  return n;
+}
 export const pillDaysLeft = m => {
-  const perDay = (m.slots.length || 1) * (m.perDose || 1);
+  const perDay = (weekly(m) ? m.days.length / 7 : (m.slots.length || 1)) * (m.perDose || 1);
   return m.stock == null ? null : Math.floor(m.stock / perDay);
 };
 

@@ -3,7 +3,7 @@ import { DB } from './db.js';
 import * as U from './util.js';
 import {
   S, L, F, find, med, injMeds, put, drop, saveSet, sheet, toast, rerender, vol, suggestSite, activeVial,
-  ALL_SITES, LEVELS, POSES, poseName, FREQ, SLOTS, wu, lu, hasSpiro, blobUrl, photoFile, shareOrDownload, closeSheet
+  ALL_SITES, LEVELS, POSES, poseName, FREQ, SLOTS, WD, weekly, freqKey, wu, lu, hasSpiro, blobUrl, photoFile, shareOrDownload, closeSheet
 } from './core.js';
 const { $, $$, esc } = U;
 
@@ -215,7 +215,8 @@ export function medForm(m) {
       <fieldset style="margin-top:14px"><legend>Sites you rotate through</legend><div class="chips">${ALL_SITES.map(s => F.chip('sites', s, m.sites?.includes(s))).join('')}</div></fieldset>
     </div>
     <div data-k="pill" ${inj ? 'hidden' : ''}>
-      <div class="grid2">${F.text('strength', 'Strength', m.strength, 'placeholder="50 mg"')}${F.sel('freq', 'How often', FREQ, m.slots?.length ?? 1)}</div>
+      <div class="grid2">${F.text('strength', 'Strength', m.strength, 'placeholder="50 mg"')}${F.sel('freq', 'How often', FREQ, freqKey(m))}</div>
+      <fieldset data-f="7" style="margin-top:14px" ${weekly(m) ? '' : 'hidden'}><legend>Which days</legend><div class="chips">${WD.map((d, i) => `<label class="chip"><input type="checkbox" name="wd" value="${i}" ${m.days?.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div></fieldset>
       <div class="grid3" style="margin-top:14px">${F.num('perDose', 'Pills per dose', m.perDose)}${F.num('stock', 'Pills on hand', m.stock)}${F.num('refillAt', 'Warn at (days)', m.refillAt)}</div>
     </div>
     <label class="row"><input type="checkbox" name="active" ${m.active !== false ? 'checked' : ''} style="width:24px;height:24px;accent-color:var(--em)"> Currently taking</label>`;
@@ -227,7 +228,13 @@ export function medForm(m) {
       if (isNew || nm.dose !== m.dose || nm.interval !== m.interval) await put({ type: 'regimen', date: fd.get('eff') || U.today(), medId: nm.id, dose: nm.dose, interval: nm.interval });
     } else {
       const n = +fd.get('freq');
-      Object.assign(nm, { strength: fd.get('strength').trim(), slots: (m.slots?.length === n ? m.slots : SLOTS[n]), perDose: U.num(fd.get('perDose')) || 1, stock: U.num(fd.get('stock')), refillAt: U.num(fd.get('refillAt')) ?? 7 });
+      if (n === 7) {
+        const days = fd.getAll('wd').map(Number);
+        if (!days.length) { toast('Pick at least one day'); return false; }
+        nm.days = days.sort();
+        if (/a week/i.test(nm.note || '')) delete nm.note;
+      } else delete nm.days;
+      Object.assign(nm, { strength: fd.get('strength').trim(), slots: n === 7 ? ['Daily'] : (m.slots?.length === n && !weekly(m) ? m.slots : SLOTS[n]), perDose: U.num(fd.get('perDose')) || 1, stock: U.num(fd.get('stock')), refillAt: U.num(fd.get('refillAt')) ?? 7 });
     }
     const i = S.set.meds.findIndex(x => x.id === m.id);
     if (i >= 0) S.set.meds[i] = nm; else S.set.meds.push(nm);
@@ -235,7 +242,10 @@ export function medForm(m) {
   }, {
     del: isNew ? null : async () => { S.set.meds = S.set.meds.filter(x => x.id !== m.id); await saveSet(); rerender(); toast('Medication removed', 'Undo', async () => { S.set.meds.push(m); await saveSet(); rerender(); }); },
     delLabel: 'Remove medication',
-    init: f => f.kind?.addEventListener('change', () => $$('[data-k]', f).forEach(d => d.hidden = d.dataset.k !== f.kind.value))
+    init: f => {
+      f.kind?.addEventListener('change', () => $$('[data-k]', f).forEach(d => d.hidden = d.dataset.k !== f.kind.value));
+      f.freq?.addEventListener('change', () => $('[data-f="7"]', f).hidden = f.freq.value !== '7');
+    }
   });
 }
 export function refillForm(m) {

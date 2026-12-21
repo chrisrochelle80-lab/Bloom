@@ -3,7 +3,7 @@ import * as U from './util.js';
 import { lineChart, C } from './charts.js';
 import {
   S, L, med, injMeds, pillMeds, vol, nextDue, lastInj, suggestSite, dosesLeft, pillDaysLeft, milestones, poseName, POSES,
-  LEVELS, top, wu, lu, standalone, blobUrl, after, rerender
+  LEVELS, top, wu, lu, standalone, blobUrl, after, rerender, weekly, dueOn, nextDueDay, freqText, dosesExpected
 } from './core.js';
 const { $, $$, esc } = U;
 
@@ -60,10 +60,14 @@ export function vToday() {
   const pills = pillMeds();
   const pillCard = pills.length ? `<div class="card"><h3>Today's pills</h3><div style="margin-top:12px">${pills.map(m => {
     const taken = S.recs.filter(r => r.type === 'pill' && r.date === t && r.medId === m.id);
-    const btns = m.slots.length
+    const wk = weekly(m), due = dueOn(m, t);
+    const btns = wk
+      ? `<button class="tick ${taken.length ? 'on' : ''}" data-a="pill" data-med="${m.id}" data-slot="0" aria-pressed="${!!taken.length}">${due || taken.length ? 'Took it' : 'Took one today'}</button>`
+      : m.slots.length
       ? m.slots.map((sl, i) => `<button class="tick ${taken.some(r => r.slot === i) ? 'on' : ''}" data-a="pill" data-med="${m.id}" data-slot="${i}" aria-pressed="${taken.some(r => r.slot === i)}">${esc(sl)}</button>`).join('')
       : `<button class="tick" data-a="prn" data-med="${m.id}">+ Took one${taken.length ? ` (${taken.length})` : ''}</button>`;
-    return `<div class="pill"><div class="grow"><b>${esc(m.name)}</b><p class="xs mut">${esc(m.strength || '')}${m.stock != null ? ` · ${m.stock} left` : ''}</p></div><div class="row" style="justify-content:flex-end;gap:6px">${btns}</div></div>`;
+    const when = wk ? (due ? ' · <b>due today</b>' : ` · next ${U.fmt(nextDueDay(m), { wd: 1 })}`) : '';
+    return `<div class="pill ${wk && !due && !taken.length ? 'off' : ''}"><div class="grow"><b>${esc(m.name)}</b><p class="xs mut">${esc(m.strength || '')}${m.stock != null ? ` · ${m.stock} left` : ''}${when}</p></div><div class="row" style="justify-content:flex-end;gap:6px">${btns}</div></div>`;
   }).join('')}</div></div>` : '';
 
   const ci = L('checkin').find(r => r.date === t);
@@ -280,9 +284,9 @@ export function vTrends() {
   // pill adherence (last 30 days or since start)
   const from = U.diff(s.startDate, t) < 30 ? s.startDate : U.add(t, -29);
   const nd = Math.max(1, U.diff(from, t) + 1);
-  const adh = pillMeds().filter(m => m.slots.length).map(m => {
+  const adh = pillMeds().filter(m => m.slots.length && dosesExpected(m, from, t)).map(m => {
     const got = S.recs.filter(r => r.type === 'pill' && r.medId === m.id && r.date >= from && r.date <= t).length;
-    const exp = m.slots.length * nd;
+    const exp = Math.max(1, dosesExpected(m, from, t));
     return `<div><span>${esc(m.name)}</span><span class="tr"><i style="width:${Math.min(100, got / exp * 100)}%"></i></span><span class="mut">${Math.round(got / exp * 100)}%</span></div>`;
   }).join('');
 

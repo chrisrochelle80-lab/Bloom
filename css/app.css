@@ -253,3 +253,4 @@ body.setup #tabs { display: none; }
 .dot.y { background: var(--amber); } .dot.r { background: var(--red); } .dot.off { background: var(--line); }
 .st.g { color: var(--em2); } .st.y { color: var(--amberink); } .st.r { color: var(--red); }
 .legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } .legend .dot { width: 8px; height: 8px; margin-left: 6px; } .legend .dot:first-child { margin-left: 0; }
+.pill.off b { opacity: .6; }
