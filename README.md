@@ -15,3 +15,6 @@ Static files only. Any HTTPS static host works (GitHub Pages, Netlify, Cloudflar
 ## Importing entries
 Settings → Import entries accepts `{"app":"bloom-import","records":[...],"labs":[...]}` and adds the records without changing existing data. Supported record types: lab, appt, question, first, checkin, weekly, injection, regimen. Example lab record:
 `{"type":"lab","date":"2026-12-17","vals":{"e2":145,"t":160,"k":4.6},"timing":"trough","note":""}`
+
+## Apple Health
+Web apps can't read HealthKit, so Bloom uses an iOS Shortcut named "Bloom Health Sync" that copies recent samples to the clipboard, one per line as `type;date;value unit` (types: weight, sys, dia, hr, fat). Bloom → More → Apple Health has the build steps and the Paste button.

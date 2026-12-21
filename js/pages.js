@@ -14,6 +14,7 @@ export function vMore() {
     ['appts', 'Appointments and questions', 'Visits, and questions to bring'],
     ['milestones', 'Milestones and firsts', 'Anniversaries and moments to keep'],
     ['summary', 'Summary for your doctor', 'One page to share at appointments'],
+    ['health', 'Apple Health', 'Bring in weight, blood pressure, heart rate'],
     ['reminders', 'Reminders', 'Add dose reminders to Calendar'],
     ['settings', 'Settings and backup', 'Passcode, check-in items, backup']
   ];
@@ -139,9 +140,11 @@ function buildSummary(from) {
     if (sy.length) secs.push({ h: 'Symptoms reported', rows: sy.map(([k, v]) => [k, `${v} of ${cis.length} days`]) });
   }
   const body = [];
-  const wts = [...L('checkin'), ...L('weekly').map(w => ({ date: w.date, weight: w.meas?.weight }))].filter(r => r.weight != null && inR(r)).sort((a, b) => a.date.localeCompare(b.date));
+  const wts = [...L('checkin'), ...L('health'), ...L('weekly').map(w => ({ date: w.date, weight: w.meas?.weight }))].filter(r => r.weight != null && inR(r)).sort((a, b) => a.date.localeCompare(b.date));
   if (wts.length) body.push(['Weight', `${wts[0].weight} → ${wts.at(-1).weight} ${wu()}`]);
-  const bp = cis.filter(c => c.sys != null);
+  const bp = [...cis, ...L('health').filter(inR)].filter(c => c.sys != null);
+  const hrs = L('health').filter(h => h.hr != null && inR(h));
+  if (hrs.length) body.push(['Resting heart rate', `average ${Math.round(U.avg(hrs.map(h => h.hr)))} bpm (${hrs.length} days, Apple Health)`]);
   if (bp.length) body.push(['Blood pressure', `average ${Math.round(U.avg(bp.map(c => c.sys)))}/${Math.round(U.avg(bp.filter(c => c.dia != null).map(c => c.dia)) || 0)} (${bp.length} readings, lowest ${Math.min(...bp.map(c => c.sys))} top)`]);
   const wk = L('weekly').filter(inR).reverse();
   for (const m of s.measures) { const v = wk.filter(w => w.meas?.[m.k] != null); if (v.length) body.push([m.l, `${v[0].meas[m.k]} → ${v.at(-1).meas[m.k]} ${lu()}`]); }
@@ -298,7 +301,7 @@ export function eraseForm() {
 }
 
 // Merge-import: adds records from {app:'bloom-import', records:[...]} without replacing anything.
-const IMPORTABLE = ['lab', 'appt', 'question', 'first', 'checkin', 'weekly', 'injection', 'regimen'];
+const IMPORTABLE = ['lab', 'appt', 'question', 'first', 'checkin', 'weekly', 'injection', 'regimen', 'health'];
 export async function importForm(file) {
   if (!file) return;
   let data;
@@ -373,4 +376,98 @@ export function vSetup() {
       <button class="btn em wide" style="margin-top:24px">Start my journal</button>
       <p class="xs mut" style="text-align:center;padding-bottom:20px">Bloom is a personal journal, not medical advice. Your prescriber sets your doses.</p>
     </form></div>`;
+}
+
+// ---------- Apple Health, via a Shortcut that copies readings to the clipboard ----------
+// Each line: type;date;value unit   e.g.  weight;2026-12-20;172.4 lb
+export const SHORTCUT = 'Bloom Health Sync';
+const HT = { weight: 'weight', bodyweight: 'weight', w: 'weight', sys: 'sys', systolic: 'sys', bloodpressuresystolic: 'sys', dia: 'dia', diastolic: 'dia', bloodpressurediastolic: 'dia', hr: 'hr', resting: 'hr', restinghr: 'hr', restingheartrate: 'hr', fat: 'fat', bodyfat: 'fat', bodyfatpercentage: 'fat' };
+const HN = { weight: 'weight', sys: 'blood pressure (top)', dia: 'blood pressure (bottom)', hr: 'resting heart rate', fat: 'body fat' };
+function toYmd(s) {
+  const m = s.match(/\d{4}-\d{2}-\d{2}/);
+  if (m) return m[0];
+  const d = new Date(s.replace(/\s+at\s+/i, ' ').replace(/\u202f/g, ' '));
+  return isNaN(d) ? null : U.ymd(d);
+}
+export function parseHealth(txt) {
+  const days = {}, counts = {};
+  let n = 0;
+  for (const raw of String(txt || '').split(/\r?\n/)) {
+    const parts = raw.split(';').map(x => x.trim());
+    if (parts.length < 3) continue;
+    const type = HT[parts[0].toLowerCase().replace(/[^a-z]/g, '')];
+    const date = type && toYmd(parts[1]);
+    const m = date && parts.slice(2).join(' ').match(/(-?\d+(?:[.,]\d+)?)\s*([a-zA-Z%]*)/);
+    if (!m) continue;
+    let v = parseFloat(m[1].replace(',', '.'));
+    const unit = (m[2] || '').toLowerCase(), metric = S.set.units === 'metric';
+    if (type === 'weight') {
+      if (unit === 'kg' && !metric) v *= 2.20462;
+      else if (unit.startsWith('lb') && metric) v /= 2.20462;
+      else if (unit === 'st') v = metric ? v * 14 / 2.20462 : v * 14;
+      v = U.r1(v);
+    }
+    if (type === 'fat' && v <= 1) v *= 100;
+    ((days[date] ||= {})[type] ||= []).push(v);
+    counts[type] = (counts[type] || 0) + 1;
+    n++;
+  }
+  return { days, counts, n };
+}
+async function finishHealth({ days, n }) {
+  for (const [date, t] of Object.entries(days)) {
+    const id = 'h-' + date, r = { ...(find(id) || { id, type: 'health', date }) };
+    for (const [k, vs] of Object.entries(t)) r[k] = k === 'weight' ? vs.at(-1) : U.r1(U.avg(vs));
+    await put(r);
+  }
+  S.set.healthSync = U.today();
+  await saveSet(); rerender();
+  toast(`Imported ${U.plural(n, 'reading')} from Apple Health`, null, null, 3000);
+}
+function healthSheet(res) {
+  if (res.n) {
+    sheet('From Apple Health', `<p>Found:</p><ul>${Object.entries(res.counts).map(([k, v]) => `<li>${U.plural(v, HN[k] + ' reading')}</li>`).join('')}</ul>
+      <p class="sm mut">Covering ${U.plural(Object.keys(res.days).length, 'day')}. Readings already in Bloom for those days are updated, not doubled.</p>`, () => finishHealth(res), { saveLabel: 'Import' });
+  } else {
+    sheet('Paste from Apple Health', `<p class="sm">Bloom didn't find Health readings on the clipboard. Run the shortcut again, or long-press the box below and choose Paste.</p>${F.area('t', 'Health data', '', 'style="min-height:30vh" placeholder="weight;2026-12-20;172.4 lb"')}`, async fd => {
+      const r = parseHealth(fd.get('t'));
+      if (!r.n) { toast('No readings found in that text'); return false; }
+      await finishHealth(r);
+    }, { saveLabel: 'Import' });
+  }
+}
+// Must be called straight from a tap so iPhone allows the clipboard read.
+export async function healthPaste() {
+  let txt = '';
+  try { txt = await navigator.clipboard.readText(); } catch { }
+  healthSheet(parseHealth(txt));
+}
+export function runShortcut() {
+  S.ui.hwait = Date.now();
+  location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent(SHORTCUT);
+}
+export function vHealth() {
+  const s = S.set, hl = L('health'), first = !hl.length;
+  const step = (n, h, p) => `<li style="margin-top:14px"><b>${h}</b>${p ? `<p class="sm" style="margin-top:4px">${p}</p>` : ''}</li>`;
+  return `${top('Apple Health', 'more')}
+    <div class="wrap stack" style="margin-top:8px">
+      <div class="card pk"><p>iPhone only lets App Store apps read Health directly, so Bloom uses a shortcut as a bridge. The shortcut copies your recent readings and Bloom pastes them in. Nothing goes anywhere else.</p></div>
+      <div class="card"><div class="row sb"><div><h3>${s.healthSync ? `Last synced ${U.rel(s.healthSync)}` : 'Not synced yet'}</h3><p class="sm mut">${hl.length ? `${U.plural(hl.length, 'day')} of readings in Bloom` : 'Weight, blood pressure, resting heart rate, body fat'}</p></div></div>
+        <button class="btn em wide" style="margin-top:14px" data-a="hrun">1 · Get my Health data</button>
+        <button class="btn pk wide" style="margin-top:10px" data-a="hpaste">2 · Paste it into Bloom</button>
+        <p class="xs mut" style="margin-top:10px">Step 1 opens Shortcuts. When it's done, tap "◀ Bloom" at the top left of the screen to come back, then tap the Paste button or the reminder that pops up.</p></div>
+      <details ${first ? 'open' : ''} class="card"><summary class="b">One-time setup: build the shortcut (about 10 minutes)</summary>
+        <ol style="padding-left:20px;margin:6px 0 0">
+          ${step(1, 'Open the Shortcuts app, tap +, and name the shortcut exactly:', `<b>${SHORTCUT}</b> (tap the name at the top to rename it).`)}
+          ${step(2, 'Weight. Add the action "Find Health Samples".', 'Tap the type and pick <b>Weight</b>. Tap <b>Add Filter</b> and set it to <b>Start Date · is in the last · 30 days</b>. Set Sort by <b>Start Date</b>, Order <b>Oldest First</b>.')}
+          ${step(3, 'Add "Repeat with Each".', 'It picks up the Health Samples on its own.')}
+          ${step(4, 'Inside the repeat, add a "Text" action and fill it in like this:', '<code>weight;</code><i>Start Date</i><code>;</code><i>Value</i> <i>Unit</i><br>For each italic part, tap <b>Repeat Item</b> above the keyboard, then tap the blue Repeat Item bubble and pick Start Date, Value or Unit. For Start Date also set the date format to <b>ISO 8601</b>. The ; is on the 123 keyboard.')}
+          ${step(5, 'Do the same three actions again (after "End Repeat") for each of these, if you track them:', 'Blood Pressure Systolic, starting the text with <code>sys;</code><br>Blood Pressure Diastolic, starting with <code>dia;</code><br>Resting Heart Rate, starting with <code>hr;</code><br>Body Fat Percentage, starting with <code>fat;</code>')}
+          ${step(6, 'At the end, add one more "Text" action.', 'Tap <b>Select Variable</b> and put in each <b>Repeat Results</b>, one per line (there\'s one for each block).')}
+          ${step(7, 'Add "Copy to Clipboard".', '')}
+          ${step(8, 'Add "Show Notification" saying something like:', '"Copied. Tap ◀ Bloom at the top left, then Paste."')}
+          ${step(9, 'Tap Done. Then come back here and tap step 1.', 'The first time, Shortcuts asks for permission to read Health. Tap Allow.')}
+        </ol>
+        <p class="xs mut" style="margin-top:12px">Each line the shortcut copies looks like <code>weight;2026-12-20;172.4 lb</code>. Bloom converts kg and lb to the units you picked.</p></details>
+    </div>`;
 }

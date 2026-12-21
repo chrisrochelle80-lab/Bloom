@@ -212,10 +212,12 @@ export function vTrends() {
       <table class="cmpt" style="margin-top:8px"><tr><th>Scale (1–5)</th><th class="n" style="text-align:right">Then</th><th class="n" style="text-align:right">Now</th><th class="n" style="text-align:right">Change</th></tr>${rows}</table></section>`;
   }
 
-  const wpts = [...cis.filter(c => c.weight != null).map(c => [U.ms(c.date), c.weight]), ...wks.filter(w => w.meas?.weight != null).map(w => [U.ms(w.date), w.meas.weight])].filter(p => p[0] >= x0).sort((a, b) => a[0] - b[0]);
+  const hl = L('health').reverse();
+  const wpts = [...cis.filter(c => c.weight != null).map(c => [U.ms(c.date), c.weight]), ...hl.filter(h => h.weight != null).map(h => [U.ms(h.date), h.weight]), ...wks.filter(w => w.meas?.weight != null).map(w => [U.ms(w.date), w.meas.weight])].filter(p => p[0] >= x0).sort((a, b) => a[0] - b[0]);
   const mList = s.measures.filter(m => wks.some(w => w.meas?.[m.k] != null));
   if (mList.length && !mList.some(m => m.k === tr.meas)) tr.meas = mList[0].k;
-  const bp = cis.filter(c => c.sys != null && inR(c));
+  const bp = [...cis, ...hl].filter(c => c.sys != null && inR(c));
+  const hr = hl.filter(h => h.hr != null && inR(h));
   const labs = L('lab').reverse();
   const labList = s.labs.filter(l => labs.some(r => r.vals?.[l.k] != null));
   if (labList.length && !labList.some(l => l.k === tr.lab)) tr.lab = labList[0].k;
@@ -229,6 +231,7 @@ export function vTrends() {
     }), { min: 1, max: 5, ticks: [1, 2, 3, 4, 5], x0, x1, empty: 'Do a few daily check-ins to see this.' });
     if (el('ch-weight')) lineChart(el('ch-weight'), [{ color: C.em, pts: wpts }], { x0, x1, empty: 'Add your weight in a check-in or body check.' });
     if (el('ch-meas')) lineChart(el('ch-meas'), [{ color: C.rose, pts: wks.filter(w => w.meas?.[tr.meas] != null && inR(w)).map(w => [U.ms(w.date), w.meas[tr.meas]]) }], { x0, x1, empty: 'No measurements in this range.' });
+    if (el('ch-hr')) lineChart(el('ch-hr'), [{ color: C.rose, pts: hr.map(h => [U.ms(h.date), h.hr]) }], { x0, x1, fmt: v => Math.round(v) });
     if (el('ch-bp')) lineChart(el('ch-bp'), [{ color: C.rose, pts: bp.map(c => [U.ms(c.date), c.sys]) }, { color: C.em, pts: bp.filter(c => c.dia != null).map(c => [U.ms(c.date), c.dia]) }], { x0, x1, fmt: v => Math.round(v) });
     if (el('ch-lab') && labDef) lineChart(el('ch-lab'), [{ color: C.em, pts: labs.filter(r => r.vals?.[tr.lab] != null).map(r => [U.ms(r.date), r.vals[tr.lab]]) }], { band: [labDef.lo, labDef.hi], empty: 'No results yet.' });
     if (el('ch-dose')) {
@@ -288,6 +291,8 @@ export function vTrends() {
         <h3>Weight (${wu()})</h3><div class="chart" id="ch-weight"></div>
         ${mList.length ? `<h3 style="margin-top:18px">Measurements (${lu()})</h3><div class="scroll chips" style="margin-top:8px">${mList.map(m => `<button class="chip ${m.k === tr.meas ? 'on' : ''}" data-a="meas" data-f="${m.k}">${esc(m.l)}</button>`).join('')}</div><div class="chart" id="ch-meas"></div>` : ''}
         ${bp.length ? `<h3 style="margin-top:18px">Blood pressure</h3><p class="xs mut"><span style="color:${C.rose}">●</span> top &nbsp; <span style="color:${C.em}">●</span> bottom</p><div class="chart" id="ch-bp"></div>` : ''}
+        ${hr.length ? `<h3 style="margin-top:18px">Resting heart rate</h3><p class="xs mut">From Apple Health</p><div class="chart" id="ch-hr"></div>` : ''}
+        ${!hl.length ? `<p class="sm mut" style="margin-top:14px"><a href="#health">Bring in weight, blood pressure and heart rate from Apple Health</a></p>` : ''}
       </section>
       <section class="sec"><h2>Changes noticed</h2>${heat}</section>
       ${sym.length ? `<section class="sec"><h2>Symptoms</h2><p class="sm mut">Days reported, out of ${U.plural(ciR.length, 'check-in')} in this range.</p><div class="bars" style="margin-top:10px">${sym.map(([k, v]) => `<div><span>${esc(k)}</span><span class="tr"><i style="width:${v / symMax * 100}%;background:${C.rose}"></i></span><span class="mut">${v}</span></div>`).join('')}</div></section>` : ''}

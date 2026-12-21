@@ -3,12 +3,12 @@ import { DB } from './db.js';
 import * as U from './util.js';
 import { S, DEF, L, find, med, hooks, afterQ, toast, saveSet, put, rerender } from './core.js';
 import { vToday, vJournal, vPhotos, vCompare, vTrends } from './views.js';
-import { vMore, vMeds, vLabs, vAppts, vMilestones, vSummary, vReminders, vSettings, vSetup, labDefsForm, custForm, backup, restore, eraseForm, pinForm, hashPin, icsFile, importForm } from './pages.js';
+import { vMore, vMeds, vLabs, vAppts, vMilestones, vSummary, vReminders, vSettings, vSetup, labDefsForm, custForm, backup, restore, eraseForm, pinForm, hashPin, icsFile, importForm, vHealth, healthPaste, runShortcut } from './pages.js';
 import { injForm, checkinForm, weeklyForm, labForm, apptForm, questionForm, firstForm, medForm, refillForm, vialForm, supplyForm, shootForm, photoView, quickAdd, togglePill, prnPill, FORMS } from './forms.js';
 const { $, $$ } = U;
 
-const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup };
-const PARENT = { compare: 'photos', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more' };
+const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth };
+const PARENT = { compare: 'photos', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more' };
 const view = $('#view');
 
 function render() {
@@ -60,6 +60,8 @@ const ACT = {
   print: () => { try { print(); } catch { toast('Use Share › Print from Safari'); } },
   copysum: async () => { try { await navigator.clipboard.writeText(S.ui.sumText); toast('Copied. Paste it into a message or your patient portal.', null, null, 3000); } catch { toast("Couldn't copy"); } },
   icsfile: icsFile,
+  hrun: runShortcut,
+  hpaste: () => healthPaste(),
   cust: d => custForm(d.f),
   backup, erase: eraseForm, pin: pinForm,
   pinoff: async () => { S.set.pin = null; await saveSet(); render(); toast('Passcode off'); }
@@ -114,6 +116,10 @@ function lock() {
   };
 }
 document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && S.ui.hwait && Date.now() - S.ui.hwait < 600000) {
+    S.ui.hwait = 0;
+    setTimeout(() => toast('Back from Shortcuts', 'Paste Health data', healthPaste, 20000), 400);
+  }
   if (!S.set?.pin) return;
   if (document.hidden) { hiddenAt = Date.now(); document.body.style.filter = 'blur(18px)'; }
   else { document.body.style.filter = ''; if (Date.now() - hiddenAt > 30000) lock(); }
