@@ -3,7 +3,7 @@ import * as U from './util.js';
 import { lineChart, spark, cycleChart } from './charts.js';
 import {
   S, L, med, injMeds, pillMeds, vol, doseOn, regimens, nextDue, lastInj, suggestSite, siteName, activeVial, vials, expired, dosesLeft, pillDaysLeft, planOn, drafts, draftKey, onSchedule, adherence, milestones, poseName, POSES,
-  LEVELS, ICON, item, top, wu, lu, standalone, blobUrl, after, rerender, weekly, dueOn, nextDueDay
+  LEVELS, ICON, word, monthMarks, recapTitle, arrivals, arrived, unread, shotLately, backupDue, item, top, wu, lu, standalone, blobUrl, after, rerender, weekly, dueOn, nextDueDay
 } from './core.js';
 const { $, $$, esc } = U;
 
@@ -27,7 +27,7 @@ function alerts() {
   }
   for (const m of pillMeds()) { const d = pillDaysLeft(m); if (d != null && d <= (m.refillAt ?? 7)) add(`${m.name}: about ${U.plural(d, 'day')} left`, 'Time to ask for a refill.', { href: '#meds' }); }
   for (const x of s.supplies) if (x.count != null && x.count < (x.perInj || 1) * 3) add(`${x.name}: ${x.count} left`, 'Running low.', { href: '#meds' });
-  if (S.recs.length >= 8 && U.diff(s.startDate, t) > 3 && (!s.lastBackup || U.diff(s.lastBackup, t) >= 14)) add('Back up your journal', s.lastBackup ? `Last backup ${U.fmt(s.lastBackup)}.` : 'It only lives on this phone. Save a copy to iCloud Drive.', { href: '#settings' });
+  if (S.recs.length >= 8 && U.diff(s.startDate, t) > 3 && (!s.lastBackup || U.diff(s.lastBackup, t) >= 14) && !backupDue()) add('Back up your journal', s.lastBackup ? `Last backup ${U.fmt(s.lastBackup)}.` : 'It only lives on this phone. Save a copy to iCloud Drive.', { href: '#settings' });
   return out;
 }
 
@@ -60,21 +60,25 @@ export function vToday() {
   const hero = `<header class="hero"><div class="wrap"><span class="hi">${greet()}</span><h1>${n < 0 ? `${-n} ${n === -1 ? 'day' : 'days'} to go` : `Day ${n + 1}`}</h1><p>${lines.filter(Boolean).join('<br>')}</p>
     ${next ? `<button class="flower" data-a="inj" data-med="${next.m.id}" aria-label="Log a shot. ${esc(lines[0] || '')}">${fl}</button>` : `<div class="flower">${fl}</div>`}</div></header>`;
 
-  // today's checklist
-  const list = [];
+  // today's checklist. Mood comes first and saves with one tap; the rest of the check-in is optional.
+  const list = [], ci = L('checkin').find(r => r.date === t), mx = s.scales.find(x => x.k === 'mood') || s.scales[0], mv = ci?.scales?.[mx?.k], tick = S.ui.ticked;
+  S.ui.ticked = null;
+  if (mx) list.push([!!ci, `<div class="q5" role="group" aria-label="${esc(mx.l)} today"><div><b>${esc(mx.l)}</b><small>${mv ? esc(word(mx, mv)) : 'Tap to rate'}</small></div><div class="dots">${[1, 2, 3, 4, 5].map(i =>
+    `<button type="button" data-a="mood" data-k="${esc(mx.k)}" data-v="${i}" aria-pressed="${mv === i}" aria-label="${i}, ${esc(word(mx, i))}" ${mv === i && tick === 'mood' ? 'class="just"' : ''}><i style="--s:${15 + i * 3.4}px"></i></button>`).join('')}</div></div>`]);
   for (const x of shots) {
     const name = many ? `${esc(x.m.name)} shot` : 'Shot';
     if (x.today) list.push([true, item(name, `${x.last.volMl ? `${x.last.volMl} mL, ` : ''}${esc(siteName(x.last.site))}`, { a: 'edit', data: `data-id="${x.last.id}"`, tick: true, pressed: false })]);
     else if (x.dd <= 0 && n >= 0) list.push([false, item(x.dd < 0 ? `${name} from ${dayName(x.due)}` : `${name} due today`, `${esc(x.amount)}, ${esc(x.site)}`, { a: 'inj', data: `data-med="${x.m.id}"`, go: 'Log' })]);
   }
-  const pills = pillMeds(), tod = L('pill').filter(r => r.date === t), taken = m => tod.filter(r => r.medId === m.id), tick = S.ui.ticked;
-  S.ui.ticked = null;
+  if (backupDue()) list.push([false, item('Back up your journal', s.lastBackup ? `Last one ${U.rel(s.lastBackup)}` : 'It only lives on this phone', { a: 'backup', go: 'Back up' })]);
+  else if (s.askBackup !== false && shotLately() && s.lastBackup === t) list.push([true, item('Backup', 'Saved today', { href: '#settings', tick: true, pressed: false })]);
+  const pills = pillMeds(), tod = L('pill').filter(r => r.date === t), taken = m => tod.filter(r => r.medId === m.id);
   for (const m of pills) {
     const got = taken(m); if (!m.slots.length || (weekly(m) && !dueOn(m, t) && !got.length)) continue;
     m.slots.forEach((sl, i) => { const on = got.some(r => r.slot === i); list.push([on, item(esc(m.name), [esc(m.strength || ''), m.slots.length > 1 && esc(sl.toLowerCase())].filter(Boolean).join(', '), { a: 'pill', data: `data-med="${m.id}" data-slot="${i}"`, tick: on, cls: on && tick === m.id + i ? 'just' : '' })]); });
   }
-  const ci = L('checkin').find(r => r.date === t);
-  list.push([!!ci, ci ? item('Check-in', s.scales.filter(x => ci.scales?.[x.k] != null).slice(0, 3).map(x => `${esc(x.l)} ${ci.scales[x.k]}`).join(', ') || 'Saved', { a: 'checkin', tick: true, pressed: false }) : item('Check-in', 'About 30 seconds', { a: 'checkin', go: 'Start' })]);
+  const said = ci && [s.scales.filter(x => x !== mx && ci.scales?.[x.k] != null).slice(0, 3).map(x => `${x.l} ${ci.scales[x.k]}`).join(', '), ci.symptoms?.length && ci.symptoms.slice(0, 2).join(', '), ci.win && `“${ci.win}”`, ci.note && 'a note'].filter(Boolean).slice(0, 2).join(', ');
+  const more = said ? item('More about today', esc(said), { a: 'checkin', go: 'Edit' }) : item(mx ? 'More about today' : 'Check-in', mx ? 'Energy, sleep, symptoms or a good moment' : 'How are you today?', { a: 'checkin', go: 'Add' });
   const done = list.filter(x => x[0]).length;
 
   // coming up
@@ -94,11 +98,15 @@ export function vToday() {
   const m0 = injMeds()[0], prep = n > 3 ? [] : [
     !lp && item('A first set of photos', 'To compare with later', { a: 'shoot', go: 'Take' }),
     !lw && item('Your measurements', 'A few minutes with a tape measure', { a: 'weekly', go: 'Start' }),
+    !L('letter').length && item('A letter to yourself', 'To read when you look back', { a: 'letternew', go: 'Write' }),
     !L('lab').length && item('Your latest lab results', 'To see how your levels change', { a: 'labadd', go: 'Add' }),
     m0 && !L('vial').length && item('Your vial', 'Bloom then counts the doses left in it', { a: 'addvial', data: `data-med="${m0.id}"`, go: 'Add' }),
     !s.remind.made && item('Reminders', 'Shot days and pills in your Calendar', { href: '#reminders', cls: 'chev' }),
-    !s.lastBackup && S.recs.length > 2 && item('A first backup', 'Your journal lives only on this phone', { href: '#settings', cls: 'chev' })
+    !s.lastBackup && S.recs.length > 2 && !backupDue() && item('A first backup', 'Your journal lives only on this phone', { href: '#settings', cls: 'chev' })
   ].filter(Boolean);
+  // Letters that have come back, and the monthly recap for its first week.
+  const news = L('letter').filter(unread).map(l => item('A letter from you has arrived', `Written ${U.fmt(l.date, { year: 1 })}`, { a: 'letter', data: `data-id="${l.id}"`, go: 'Open' })), mm = monthMarks(t).at(-1);
+  if (mm && U.diff(mm.date, t) < 7) news.push(item(mm.k === 1 ? 'Your first month, then and now' : `Month ${mm.k}, then and now`, 'Photos, mood, measurements and good moments', { a: 'recap', data: `data-m="${mm.k}"`, cls: 'chev' }));
   // Good moments and photos from about this day a month, three months, six months or a year ago.
   const back = []; for (const [k, l] of [[12, 'A year ago'], [6, 'Six months ago'], [3, 'Three months ago'], [1, 'A month ago']]) {
     const d = U.addMonths(t, -k), gap = r => Math.abs(U.diff(r.date, d)), near = list => list.filter(r => gap(r) <= 3).sort((a, b) => gap(a) - gap(b))[0], r = near(L('first')) || near(L('checkin').filter(x => x.win)), p = near(L('photo'));
@@ -111,7 +119,8 @@ export function vToday() {
   const al = alerts().map(a => a.a || a.href ? item(esc(a.h), esc(a.p), { ...a, pre: '<span class="dot y"></span>', cls: a.href ? 'chev' : '' }) : `<div class="it"><span class="dot y"></span><span class="grow"><b>${esc(a.h)}</b><small>${esc(a.p)}</small></span></div>`);
   const group = (h, right, rows) => rows.length ? `<section class="sec" style="margin-top:18px"><div class="gh"><h2>${h}</h2>${right}</div>${rows.join('')}</section>` : '';
   return `${hero}<div class="wrap">
-    ${group('Today', `<span>${done === list.length ? 'All done' : `${done} of ${list.length} done`}</span>`, [...list.map(x => x[1]), missed ? `<button class="it lnk first" data-a="pillday">Yesterday: ${U.plural(missed, 'pill')} not ticked</button>` : ''])}
+    ${group('Today', `<span>${done === list.length ? 'All done' : `${done} of ${list.length} done`}</span>`, [...list.map(x => x[1]), more, missed ? `<button class="it lnk first" data-a="pillday">Yesterday: ${U.plural(missed, 'pill')} not ticked</button>` : ''])}
+    ${group('Ready for you', '', news)}
     ${group('Worth a look', '', al)}
     ${group(n < 0 ? 'Before you start' : 'Getting started', '', prep)}
     ${group('Coming up', '<button class="lnk" data-a="add">Add</button>', up.length ? up : ['<p class="empty">Nothing coming up.</p>'])}
@@ -120,7 +129,7 @@ export function vToday() {
 }
 
 // ---------- journal ----------
-const JT = [['all', 'All'], ['injection', 'Shots'], ['checkin', 'Check-ins'], ['weekly', 'Body'], ['photo', 'Photos'], ['lab', 'Labs'], ['appt', 'Visits'], ['first', 'Firsts'], ['regimen', 'Dose']];
+const JT = [['all', 'All'], ['injection', 'Shots'], ['checkin', 'Check-ins'], ['weekly', 'Body'], ['photo', 'Photos'], ['lab', 'Labs'], ['appt', 'Visits'], ['first', 'Firsts'], ['letter', 'Letters'], ['regimen', 'Dose']];
 function entry(r) {
   const s = S.set;
   let h = '', p = [];
@@ -131,6 +140,7 @@ function entry(r) {
     case 'lab': h = 'Lab results'; p = [s.labs.filter(l => r.vals?.[l.k] != null).map(l => `${l.l} ${r.vals[l.k]} ${l.u}`).join(', '), r.note]; break;
     case 'appt': h = r.kind; p = [[r.time && U.fmtTime(r.time), r.provider].filter(Boolean).join(', '), r.notes?.slice(0, 160)]; break;
     case 'first': h = r.title; p = [r.note]; break;
+    case 'letter': h = 'Letter to yourself'; p = [unread(r) ? 'Ready to open' : arrived(r) ? r.text.slice(0, 160) + (r.text.length > 160 ? '…' : '') : `Sealed until ${U.fmt(arrivals(r)[0].date, { year: 1 })}`]; break;
     case 'regimen': { const m = med(r.medId); h = 'Dose set'; p = [`${m?.name || ''} ${r.dose} mg every ${r.interval} days`]; break; }
   }
   return item(esc(h), p.filter(Boolean).map(esc).join('<br>'), { a: 'edit', data: `data-id="${r.id}"`, cls: 'ent', pre: `<span class="ic ${r.type === 'injection' ? 'cyc' : ''}">${ICON[r.type]}</span>` });
@@ -138,8 +148,8 @@ function entry(r) {
 // Everything written in an entry, for searching.
 function words(r) {
   const s = S.set, m = med(r.medId), at = (l, o) => (l || []).filter(x => o?.[x.k] != null).map(x => x.l);
-  return [U.fmt(r.date, { long: 1, year: 1, wd: 'long' }), U.fmt(r.date), JT.find(x => x[0] === r.type)?.[1], { injection: 'shot injection', checkin: 'check-in', weekly: 'body check', photo: 'photo', lab: 'lab results', appt: 'appointment visit', first: 'first', regimen: 'dose set' }[r.type], m?.name, r.site && siteName(r.site), r.doseMg != null && `${r.doseMg} mg`, r.dose != null && `${r.dose} mg`,
-    r.notes, r.note, r.win, r.title, r.kind, r.provider, r.pose && poseName(r.pose), r.timing, ...(r.symptoms || []), ...(r.reactions || []), ...at(s.labs, r.vals), ...s.areas.filter(a => r.areas?.[a.k]?.lvl > 0 || r.areas?.[a.k]?.note).flatMap(a => [a.l, r.areas[a.k].note])].filter(Boolean).join(' ').toLowerCase();
+  return [U.fmt(r.date, { long: 1, year: 1, wd: 'long' }), U.fmt(r.date), JT.find(x => x[0] === r.type)?.[1], { injection: 'shot injection', checkin: 'check-in', weekly: 'body check', photo: 'photo', lab: 'lab results', appt: 'appointment visit', first: 'first', letter: 'letter to yourself', regimen: 'dose set' }[r.type], m?.name, r.site && siteName(r.site), r.doseMg != null && `${r.doseMg} mg`, r.dose != null && `${r.dose} mg`,
+    r.type === 'letter' && r.seen && r.text, r.notes, r.note, r.win, r.title, r.kind, r.provider, r.pose && poseName(r.pose), r.timing, ...(r.symptoms || []), ...(r.reactions || []), ...at(s.labs, r.vals), ...s.areas.filter(a => r.areas?.[a.k]?.lvl > 0 || r.areas?.[a.k]?.note).flatMap(a => [a.l, r.areas[a.k].note])].filter(Boolean).join(' ').toLowerCase();
 }
 export function vJournal() {
   const f = S.ui.jf || 'all', [list, note] = journalList();
@@ -262,10 +272,10 @@ export function measuresAll() {
 // How a value of this kind is written.
 const show = (x, v) => x.scale ? v.toFixed(1) : x.round ? String(Math.round(v)) : String(x.lab ? U.r3(v) : U.r1(v));
 // First and latest values in the range: an average of a few for everyday readings, single values for labs and tape measurements.
-function thenNow(x, x0) {
-  const p = x.pts.filter(q => q[0] >= x0), k = x.ends ? 1 : Math.min(7, Math.floor(p.length / 2)); if (p.length < (x.ends ? 2 : 4)) return null;
+export function thenNow(x, x0, x1 = Infinity, most = 7) {
+  const inside = q => q[0] >= x0 && q[0] <= x1, p = x.pts.filter(inside), k = x.ends ? 1 : Math.min(7, most, Math.floor(p.length / 2)); if (p.length < (x.ends ? 2 : 4)) return null;
   const av = l => U.avg(l.map(q => q[1]));
-  const two = x.two?.filter(q => q[0] >= x0), dia = two?.length >= 2 * k ? [av(two.slice(0, k)), av(two.slice(-k))] : null;
+  const two = x.two?.filter(inside), dia = two?.length >= 2 * k ? [av(two.slice(0, k)), av(two.slice(-k))] : null;
   const a = av(p.slice(0, k)), b = av(p.slice(-k));
   return { a, b, k, ta: p[0][0], tb: p.at(-1)[0], text: i => show(x, i ? b : a) + (dia ? '/' + Math.round(dia[i]) : '') };
 }

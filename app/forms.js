@@ -1,10 +1,11 @@
 // Entry forms (bottom sheets) and the actions that change data.
 import { DB } from './db.js';
 import { hasCamera, takePhoto } from './camera.js';
+import { backup } from './backup.js';
 import * as U from './util.js';
 import {
   S, L, F, ICON, word, siteName, cap, find, med, injMeds, commit, put, saveSet, sheet, toast, rerender, vol, strength, suggestSite, activeVial, expired,
-  doseOn, nextChange, nextDue, planOn, sinceShot, startMoves, resumeWith, clearDraft, item, reschedule, ALL_SITES, LEVELS, POSES, poseName, FREQ, SLOTS, WD, weekly, freqKey, wu, lu, hasSpiro, blobUrl, photoFile, shareOrDownload, closeSheet
+  doseOn, nextChange, nextDue, planOn, sinceShot, startMoves, drafts, keepDraft, resumeWith, clearDraft, arrivals, arrived, unread, backupDue, monthMarks, item, reschedule, ALL_SITES, LEVELS, POSES, poseName, FREQ, SLOTS, WD, weekly, freqKey, wu, lu, hasSpiro, blobUrl, photoFile, shareOrDownload, closeSheet
 } from './core.js';
 const { $, $$, esc } = U;
 
@@ -73,7 +74,8 @@ export function injForm(rec, medId) {
     await commit(() => injChange([nr], [], isNew ? [[nr, 1]] : [[rec, -1], [nr, 1]]));
     if (isNew && nr.date === today()) S.ui.bloomed = true; // open the first petal of the new cycle
     rerender();
-    toast(isNew ? `Shot logged${nr.site ? `, ${siteName(nr.site)}` : ''}` : 'Saved');
+    const ask = isNew && backupDue();
+    toast(isNew ? `Shot logged${nr.site ? `, ${siteName(nr.site)}` : ''}` : 'Saved', ask && 'Back up', ask && (() => backup()), ask ? 9000 : 0);
   }, {
     draft: { type: 'injection', id: rec.id, med: m.id },
     del: isNew ? null : async () => {
@@ -153,13 +155,33 @@ export function startFix() {
 }
 
 // ---------- daily check-in ----------
+const blank = date => ({ type: 'checkin', date, scales: {}, symptoms: [], weight: null, sys: null, dia: null, win: '', note: '' });
+// One tap on Today saves at once. Tapping the chosen one again clears it, unless it's the second half of a double tap.
+let lastTap = {};
+export async function tapMood(k, v) {
+  const t = today(), again = lastTap.k === k && lastTap.v === v && Date.now() - lastTap.at < 700;
+  if (again) return;
+  lastTap = { k, v, at: Date.now() };
+  const [r] = await commit(() => {
+    const ci = L('checkin').find(x => x.date === t), nr = { ...(ci || blank(t)), scales: { ...ci?.scales } };
+    if (nr.scales[k] === v) delete nr.scales[k]; else nr.scales[k] = v;
+    const rest = Object.keys(nr.scales).length || nr.symptoms?.length || nr.weight != null || nr.sys != null || nr.dia != null || nr.win || nr.note;
+    return rest ? { put: [nr] } : { del: ci ? [ci.id] : [] };
+  });
+  // A check-in that's half typed for today has to agree with the tap.
+  for (const d of drafts()) if (d.type === 'checkin' && draftDate(d) === t) {
+    clearDraft(d); keepDraft({ ...d, id: r?.id, vals: [...d.vals.filter(x => x[0] !== 's_' + k), ...(r?.scales[k] ? [['s_' + k, String(r.scales[k])]] : [])] });
+  }
+  rerender();
+}
+const draftDate = d => d.vals.find(x => x[0] === 'date')?.[1];
 export function checkinForm(rec) {
   const t = U.today(), s = S.set;
   const isNew = !rec && !L('checkin').find(r => r.date === t);
-  rec = rec || L('checkin').find(r => r.date === t) || { type: 'checkin', date: t, scales: {}, symptoms: [] };
+  rec = rec || L('checkin').find(r => r.date === t) || blank(t);
   const syms = [...new Set([...s.symptoms, ...(rec.symptoms || [])])];
   // Six scales up front and the rest one tap away, or all together if you use them.
-  const six = s.scales.slice(0, 6), rest = s.scales.slice(6), last = L('checkin').find(r => r.id !== rec.id);
+  const six = s.scales.slice(0, 6), rest = s.scales.slice(6), last = L('checkin').find(r => r.id !== rec.id && Object.keys(r.scales || {}).length > 1);
   const used = (r, l) => l.some(x => r?.scales?.[x.k] != null), names = l => cap(l.map(x => x.l.toLowerCase()).join(', '));
   const more = (open, title, sub, id, html) => `<details ${open ? 'open' : ''}><summary class="it"><span class="grow"><b>${title}</b><small ${id ? `id="${id}"` : ''}>${sub}</small></span><span class="go">Show</span></summary>${html}</details>`;
   const body = `<div>${six.map(x => F.dots(x, rec.scales?.[x.k])).join('')}
@@ -286,6 +308,43 @@ export function firstForm(rec) {
     await put({ ...rec, date: fd.get('date'), title: fd.get('title').trim(), note: fd.get('note').trim() });
     rerender(); toast('Saved to your milestones');
   }, { draft: { type: 'first', id: rec.id }, del: isNew ? null : deleter(rec, 'Entry') });
+}
+
+// ---------- letters to yourself ----------
+const span = n => n < 12 ? `${n} months` : U.plural(n / 12, 'year');
+const joined = l => l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0];
+export function letterForm(rec) {
+  const isNew = !rec;
+  rec = rec || { type: 'letter', date: today(), text: '' };
+  const to = arrivals(rec);
+  sheet(isNew ? 'A letter to yourself' : 'Edit your letter', `<p>Write to the person you'll be. Bloom brings it back to you at ${joined(to.map(a => span(a.n)))}, starting ${U.fmt(to[0].date, { long: 1, year: 1 })}.</p>
+    ${F.area('text', 'Dear me,', rec.text, 'required style="min-height:38vh" placeholder="How do you feel today? What are you hoping for? What are you nervous about? What do you want to remember about right now?"')}`, async fd => {
+    const text = fd.get('text').trim(); if (!text) { toast('Write a few words first'); return false; }
+    await put({ ...rec, text }); rerender(); toast(isNew ? `Sealed until ${U.fmt(to[0].date)}` : 'Letter saved');
+  }, { tall: true, saveLabel: isNew ? 'Seal it' : 'Save', draft: { type: 'letter', id: rec.id }, del: isNew ? null : deleter(rec, 'Letter') });
+}
+// Until its day comes a letter stays sealed, but it's yours, so you can still open or change it.
+export function letterView(l, early) {
+  const due = arrived(l), next = arrivals(l).find(a => a.date > today());
+  if (!due && !early) {
+    sheet('Sealed letter', `<p>You wrote this on <b>${U.fmt(l.date, { long: 1, year: 1 })}</b>. It comes back to you on <b>${U.fmt(next.date, { long: 1, year: 1 })}</b>.</p>
+      <button type="button" class="btn soft wide" id="ledit">Change it</button><button type="button" class="lnk" id="lopen">Read it now</button>`, null, {
+      init: f => { $('#ledit', f).onclick = () => letterForm(l); $('#lopen', f).onclick = () => letterView(l, true); }
+    });
+    return;
+  }
+  const month = due && monthMarks().find(m => m.k === due.n);
+  sheet('A letter from you', `<p class="sm mut">You wrote this on ${U.fmt(l.date, { long: 1, year: 1 })}, ${l.date < S.set.startDate ? `${U.plural(U.diff(l.date, S.set.startDate), 'day')} before you started` : `on day ${U.diff(S.set.startDate, l.date) + 1}`}.</p>
+    <div class="letter">${esc(l.text)}</div>
+    ${due ? `<button type="button" class="btn soft wide" id="lnew">Write the next one</button>${month ? `<button type="button" class="lnk" id="lrecap">See your month ${month.k} recap</button>` : ''}` : ''}
+    ${next && due ? `<p class="hint">This one comes back again on ${U.fmt(next.date, { long: 1, year: 1 })}.</p>` : ''}`, null, {
+    tall: true, del: deleter(l, 'Letter'), delLabel: 'Delete letter',
+    init: f => {
+      if ($('#lnew', f)) $('#lnew', f).onclick = () => letterForm();
+      if ($('#lrecap', f)) $('#lrecap', f).onclick = () => { S.ui.rk = month.k; closeSheet(); if (location.hash === '#recap') rerender(); else location.hash = '#recap'; };
+      if (unread(l)) put({ ...l, seen: due.n }).then(rerender).catch(console.error);
+    }
+  });
 }
 
 // ---------- medications & supplies ----------
@@ -493,24 +552,26 @@ export function photoView(p) {
 
 // ---------- quick add ----------
 export function quickAdd() {
-  const items = [['inj', 'Shot', 'injection'], ['checkin', 'Check-in', 'checkin'], ['weekly', 'Body check', 'weekly'], ['shoot', 'Photos', 'photo'], ['lab', 'Lab results', 'lab'], ['appt', 'Appointment', 'appt'], ['question', 'Question for your provider', 'question'], ['first', 'A first worth keeping', 'first']];
+  const items = [['inj', 'Shot', 'injection'], ['checkin', 'Check-in', 'checkin'], ['weekly', 'Body check', 'weekly'], ['shoot', 'Photos', 'photo'], ['lab', 'Lab results', 'lab'], ['appt', 'Appointment', 'appt'], ['question', 'Question for your provider', 'question'], ['first', 'A first worth keeping', 'first'], ['letter', 'A letter to yourself', 'letter']];
   sheet('Add', `<div>${items.map(([a, t, ic]) => `<button type="button" class="it chev" data-q="${a}"><span class="ic ${a === 'inj' ? 'cyc' : ''}">${ICON[ic]}</span><span class="grow"><b>${t}</b></span></button>`).join('')}</div>`, null, {
     init: f => f.addEventListener('click', e => {
       const b = e.target.closest('[data-q]'); if (!b) return;
       closeSheet();
-      ({ inj: () => injForm(), checkin: () => checkinForm(), weekly: () => weeklyForm(), shoot: () => shootForm(), lab: () => labForm(), appt: () => apptForm(), question: () => questionForm(), first: () => firstForm() })[b.dataset.q]();
+      ({ inj: () => injForm(), checkin: () => checkinForm(), weekly: () => weeklyForm(), shoot: () => shootForm(), lab: () => labForm(), appt: () => apptForm(), question: () => questionForm(), first: () => firstForm(), letter: () => letterForm() })[b.dataset.q]();
     })
   });
 }
 
 // Open a form again with what was typed in it before.
 const OPEN = {
-  injection: d => injForm(find(d.id), d.med), checkin: d => checkinForm(find(d.id)), weekly: d => weeklyForm(find(d.id)), lab: d => labForm(find(d.id)),
+  injection: d => injForm(find(d.id), d.med), letter: d => letterForm(find(d.id)), weekly: d => weeklyForm(find(d.id)), lab: d => labForm(find(d.id)),
   appt: d => apptForm(find(d.id)), question: d => questionForm(find(d.id)), first: d => firstForm(find(d.id)), vial: d => vialForm(find(d.id), d.med)
 };
+// A check-in belongs to its day, which may have been saved some other way or have passed since.
+OPEN.checkin = d => { const day = draftDate(d); checkinForm(find(d.id) || (day && (L('checkin').find(r => r.date === day) || blank(day)))); };
 export function reopen(d) {
   if (!OPEN[d?.type] || (d.id && !find(d.id))) { clearDraft(d); rerender(); return; }
   resumeWith(d, () => OPEN[d.type](d));
 }
 
-export const FORMS = { injection: r => injForm(r), checkin: r => checkinForm(r), weekly: r => weeklyForm(r), lab: r => labForm(r), appt: r => apptForm(r), question: r => questionForm(r), first: r => firstForm(r), photo: r => photoView(r), vial: r => vialForm(r), regimen: r => regimenForm(r) };
+export const FORMS = { injection: r => injForm(r), checkin: r => checkinForm(r), weekly: r => weeklyForm(r), lab: r => labForm(r), appt: r => apptForm(r), question: r => questionForm(r), first: r => firstForm(r), photo: r => photoView(r), vial: r => vialForm(r), regimen: r => regimenForm(r), letter: r => letterView(r) };

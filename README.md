@@ -1,6 +1,6 @@
 # Bloom
 
-A private, offline-first health journal for iPhone. It tracks medications and doses, daily check-ins, measurements, progress photos, lab results and appointments, and makes a PDF summary for appointments.
+A private, offline-first health journal for iPhone. It tracks medications and doses, daily check-ins, measurements, progress photos, lab results and appointments, and makes a PDF summary for appointments. Each month it puts photos, measurements and mood side by side, then and now, and it can hold letters to yourself that come back at 3, 6 and 12 months.
 
 All data stays on the device (in the browser's own storage). A content security policy in `index.html` only lets the page load its own files, so it has no way to send entries anywhere. Use Settings → Create backup regularly. Backups include photos and can be protected with a password (AES-GCM, key from PBKDF2).
 
@@ -12,7 +12,7 @@ The passcode keeps other people out of the app. It doesn't encrypt what's stored
 3. Always open Bloom from the Home Screen icon. Data saved in a Safari tab is kept separately.
 
 ## Files
-`app/app.js` starts everything and routes taps. `core.js` holds shared state, saving and the entry forms' base. `views.js` has the main screens, `forms.js` the forms, `pages.js` the screens under More, `summary.js` and `pdf.js` the appointment summary, `backup.js` backup and restore, `camera.js` the photo guide, `lock.js` the passcode. Every change goes through `commit()` in `core.js`, which writes to storage first and only then updates the screen.
+`app/app.js` starts everything and routes taps. `core.js` holds shared state, saving and the entry forms' base. `views.js` has the main screens, `forms.js` the forms, `pages.js` the screens under More, `summary.js` and `pdf.js` the appointment summary, `backup.js` backup and restore, `recap.js` the monthly recap, `camera.js` the photo guide, `lock.js` the passcode. Every change goes through `commit()` in `core.js`, which writes to storage first and only then updates the screen.
 
 ## Hosting
 Static files only, with no build step. Any HTTPS static host works.

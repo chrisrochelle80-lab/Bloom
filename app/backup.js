@@ -51,6 +51,14 @@ export async function makeBackup(password, progress = () => {}) {
   return { n, file: new File(parts, `bloom-backup-${U.today()}${key ? '-protected' : ''}.json`, { type: 'application/json' }) };
 }
 export async function backup(password) {
+  // Once a backup has had a password, the next one asks for it too. Only the choice is remembered, never the password.
+  if (password === undefined && S.set.backupLock) {
+    sheet('Protected backup', `<p>Your last backup had a password, so Bloom will protect this one too. Bloom doesn't keep the password, so type it here.</p>${F.text('pw', 'Password', '', 'required autocapitalize="none" autocorrect="off" spellcheck="false"')}<button type="button" class="lnk" id="bplain">Make one without a password</button>`, async fd => {
+      if (fd.get('pw').trim().length < 6) { toast('Use at least 6 characters'); return false; }
+      backup(fd.get('pw'));
+    }, { saveLabel: 'Make backup', init: f => { $('#bplain', f).onclick = () => backup(''); } });
+    return;
+  }
   sheet('Backup', `<div id="bstat" aria-live="polite"><p>${password ? 'Making a protected copy…' : 'Getting your backup ready…'}</p></div>`, null);
   let r;
   try { r = await makeBackup(password, (i, all) => { if (all > 20 && i % 10 === 0 && $('#bstat p')) $('#bstat p').textContent = `Photo ${i} of ${all}…`; }); }
@@ -60,13 +68,13 @@ export async function backup(password) {
     return;
   }
   const st = $('#bstat'); if (!st) return;
-  st.innerHTML = `<p>Ready: ${S.recs.length} entries and ${U.plural(r.n, 'photo')} (${(r.file.size / 1048576).toFixed(1)} MB)${password ? ', protected by your password' : ''}.</p>
+  st.innerHTML = `<p>Ready: ${U.plural(S.recs.length, 'entry', 'entries')} and ${U.plural(r.n, 'photo')} (${(r.file.size / 1048576).toFixed(1)} MB)${password ? ', protected by your password' : ''}.</p>
     <p class="sm mut" style="margin:8px 0 14px">Choose "Save to Files", then iCloud Drive, so it's safe even if something happens to this phone.</p><button type="button" class="btn wide" id="bsave">Save backup file</button>
     ${password ? '' : `<details style="margin-top:14px"><summary class="lnk">Protect it with a password</summary><p class="sm mut" style="margin-bottom:12px">Without a password, anyone who gets the file can read it. With one, nobody can open it without the password. That includes you, so write it down.</p>${F.text('bpw', 'Password', '', 'autocapitalize="none" autocorrect="off" spellcheck="false"')}<button type="button" class="btn soft wide" id="bpgo" style="margin-top:12px">Make a protected copy</button></details>`}`;
   $('#bsave').onclick = async () => {
     try {
       if (await shareOrDownload(r.file) === false) return;
-      await saveSet(d => { d.lastBackup = U.today(); }); closeSheet(); rerender(); toast('Backup saved');
+      await saveSet(d => { d.lastBackup = U.today(); d.backupLock = !!password; }); closeSheet(); rerender(); toast('Backup saved');
     } catch (e) { saveFailed(e); }
   };
   if ($('#bpgo')) $('#bpgo').onclick = () => { const p = $('[name=bpw]', st).value; if (p.trim().length < 6) toast('Use at least 6 characters'); else backup(p); };
@@ -121,7 +129,7 @@ async function openHead(b, key) {
   return { at: b.at, records: all.records };
 }
 function confirmRestore(file, b, key) {
-  sheet('Restore backup', `<p>Backup from <b>${esc(new Date(b.at).toLocaleString())}</b> with ${b.records.length} entries and ${U.plural(b.n, 'photo')}.</p>${S.recs.length ? `<p class="sm b wr">This replaces the ${S.recs.length} entries in Bloom on this phone now.</p>` : ''}<p class="sm mut" id="rstat" role="status"></p>`, async () => {
+  sheet('Restore backup', `<p>Backup from <b>${esc(new Date(b.at).toLocaleString())}</b> with ${U.plural(b.records.length, 'entry', 'entries')} and ${U.plural(b.n, 'photo')}.</p>${S.recs.length ? `<p class="sm b wr">This replaces the ${U.plural(S.recs.length, 'entry', 'entries')} in Bloom on this phone now.</p>` : ''}<p class="sm mut" id="rstat" role="status"></p>`, async () => {
     // Photos go in first, one at a time, beside what's there. Your journal is only swapped at the very
     // end, in one step, so stopping part-way leaves it exactly as it was.
     const added = [], keep = new Set(), pin = S.set.pin ? { pin: S.set.pin } : {};
@@ -146,7 +154,7 @@ function confirmRestore(file, b, key) {
 
 // ---------- values from files ----------
 // Files can be edited by hand or damaged, so numbers must be numbers and ids plain before they're kept.
-const NUM = new Set('conc dose doseMg interval volMl usedMl pain weight sys dia hr fat sleep remainMl totalMl stock perDose refillAt used slot count perInj lvl n w h at'.split(' '));
+const NUM = new Set('seen conc dose doseMg interval volMl usedMl pain weight sys dia hr fat sleep remainMl totalMl stock perDose refillAt used slot count perInj lvl n w h at'.split(' '));
 const IDS = new Set('id k medId vialId type pose units'.split(' ')), DATES = new Set('date exp from startDate lastBackup healthSync'.split(' '));
 export function tidy(v, key, up) {
   if (Array.isArray(v)) return v.map(x => tidy(x, key === 'days' ? 'n' : key === 'sup' ? 'id' : '', key));

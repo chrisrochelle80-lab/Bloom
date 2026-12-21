@@ -1,0 +1,70 @@
+// The monthly recap: one page for each full month since the start date, comparing then and now.
+import * as U from './util.js';
+import { spark } from './charts.js';
+import { measuresAll, rolling, thenNow } from './views.js';
+import { S, L, LEVELS, POSES, item, top, after, monthMarks, recapTitle, arrivals, onSchedule, adherence, pillMeds } from './core.js';
+const { $$, esc } = U;
+
+export function vRecap() {
+  const t = U.today(), all = monthMarks(t);
+  if (!all.length) return `${top('Monthly recap', 'milestones')}<div class="wrap"><p style="margin-top:12px">Your first recap arrives on <b>${U.fmt(U.addMonths(S.set.startDate, 1), { long: 1, year: 1 })}</b>, one month after you start.</p><p class="mut" style="margin-top:10px">It puts your photos, mood, measurements and good moments side by side, then and now. A first set of photos and measurements gives it something to compare with.</p></div>`;
+  const m = all.find(x => x.k === S.ui.rk) || all.at(-1), end = U.add(m.date, -1), late = U.add(m.date, 6), fresh = t <= late, latest = m === all.at(-1);
+  const inM = r => r.date >= m.from && r.date < m.date, gap = r => Math.abs(U.diff(r.date, m.date));
+
+  // Photos: the first one of each pose, next to the one closest to the month mark. A few days late still counts.
+  const photos = L('photo').filter(p => p.date <= late);
+  const pairs = POSES.filter(p => p.k !== 'other').map(p => {
+    const l = photos.filter(x => x.pose === p.k), then = l.at(-1), now = l.filter(x => x.date >= m.from).sort((a, b) => gap(a) - gap(b))[0];
+    return now && U.diff(then.date, now.date) >= 7 ? { l: p.l, then, now } : null;
+  }).filter(Boolean).slice(0, 3);
+  const side = (p, w, l) => `<span><img src="${p.thumb}" alt="${esc(l)}"><small>${w}, ${U.fmt(p.date)}</small></span>`;
+  const photoSec = pairs.length ? `<section class="sec"><h2>Photos</h2>${pairs.map(q => `<button type="button" class="pair" data-a="pair" data-id="${q.then.id}" data-b="${q.now.id}">${side(q.then, 'Then', q.l)}${side(q.now, 'Now', q.l)}</button>`).join('')}<p class="hint">Tap a pair to compare it with the slider.</p></section>` : '';
+
+  // Numbers: the first few readings against the latest few of the month. Only what was logged this month.
+  const nums = measuresAll().map(x => {
+    const to = U.ms(x.ends ? late : end), n = x.pts.filter(p => p[0] >= U.ms(m.from) && p[0] <= to).length;
+    const v = n >= (x.ends ? 1 : 3) && thenNow(x, -Infinity, to, n);
+    return v && { x, v, to, by: Math.abs(v.b - v.a) };
+  }).filter(Boolean), moved = q => q.by > q.x.near;
+  const row = ({ x, v }) => `<button class="m" type="button" data-a="trend" data-f="${esc(x.k)}"><b>${esc(x.l)}</b><span class="sp" data-k="${esc(x.k)}"></span><span><em>${v.text(0)} to</em> ${v.text(1)}</span></button>`;
+  const mind = nums.filter(q => q.x.scale), mood = mind.find(q => q.x.k === 's:mood'), others = mind.filter(q => q !== mood && moved(q)).sort((a, b) => b.by - a.by).slice(0, mood ? 3 : 4);
+  const sec = (h, list, hint = '') => list.length ? `<section class="sec"><h2>${h}</h2>${list.map(row).join('')}${hint ? `<p class="hint">${hint}</p>` : ''}</section>` : '';
+  after(() => $$('.sp').forEach(e => {
+    const q = nums.find(z => z.x.k === e.dataset.k), p = q.x.pts.filter(z => z[0] <= q.to);
+    spark(e, q.x.smooth ? rolling(p) : p, { x0: p[0][0], x1: q.to, step: q.x.step, ...(q.x.scale ? { min: 1, max: 5 } : {}) });
+  }));
+
+  // Changes in the weekly body check, against the last one before this month.
+  const wk = L('weekly'), now = wk.find(r => r.date >= m.from && r.date <= late), was = now && wk.find(r => r.date < m.from);
+  const lvl = (r, a) => r?.areas?.[a.k]?.lvl || 0, changed = now ? S.set.areas.filter(a => lvl(now, a) !== lvl(was, a)) : [];
+  const changes = changed.length ? `<section class="sec"><h2>Changes you noticed</h2>${changed.map(a => `<div class="it"><b class="grow">${esc(a.l)}</b><span class="sm">${was ? `<span class="mut">${LEVELS[lvl(was, a)]} to</span> ` : ''}${LEVELS[lvl(now, a)]}</span></div>`).join('')}</section>` : '';
+
+  // Good moments, in the order they happened.
+  const good = [...L('first').filter(inM).map(r => [r, r.title]), ...L('checkin').filter(r => inM(r) && r.win).map(r => [r, `“${r.win}”`])].sort((a, b) => a[0].date.localeCompare(b[0].date))
+    .map(([r, w]) => item(esc(w), U.fmt(r.date, { wd: 1 }), { a: 'edit', data: `data-id="${r.id}"`, cls: 'chev' }));
+  const moments = good.length ? `<section class="sec"><h2>Good moments</h2>${good.slice(0, 6).join('')}${good.length > 6 ? `<details><summary class="lnk">Show ${good.length - 6} more</summary>${good.slice(6).join('')}</details>` : ''}</section>` : '';
+
+  const shots = L('injection').filter(inM), { ok, n } = onSchedule(shots), days = new Set(L('checkin').filter(inM).map(r => r.date)).size;
+  const line = (h, sub, v) => `<div class="it"><span class="grow"><b>${h}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="val"><b>${v}</b></span></div>`;
+  const routine = [
+    shots.length && line('Shots', n ? (ok === n ? 'Every one on schedule' : `${ok} of ${n} on schedule`) : '', shots.length),
+    ...pillMeds().filter(p => p.slots.length).map(p => [p, adherence(p, m.from, end)]).filter(q => q[1]).map(([p, a]) => line(esc(p.name), `${a.got} of ${U.plural(a.due, 'dose')}`, `${a.pct}%`)),
+    days && line('Check-ins', `Out of ${U.diff(m.from, m.date)} days`, days)
+  ].filter(Boolean);
+
+  const letters = L('letter').filter(l => arrivals(l).some(a => a.n === m.k)).map(l => item('Your letter to yourself', `Written ${U.fmt(l.date, { year: 1 })}`, { a: 'letter', data: `data-id="${l.id}"`, cls: 'chev' }));
+  const missing = fresh ? [
+    !photos.some(p => gap(p) <= 7) && item('This month\'s photos', 'They\'ll show up here next to your first ones', { a: 'shoot', go: 'Take' }),
+    !wk.some(r => gap(r) <= 7) && item('This month\'s body check', 'Measurements and changes you notice', { a: 'weekly', go: 'Start' })
+  ].filter(Boolean) : [];
+  const group = (h, rows) => rows.length ? `<section class="sec"><h2>${h}</h2>${rows.join('')}</section>` : '';
+  const parts = [photoSec, sec('Mind and mood', [mood, ...others].filter(Boolean), `Your first few check-ins, then your latest few up to ${U.fmt(end)}.${mind.some(q => !moved(q) && q !== mood) ? ' Anything not listed stayed about the same.' : ''}`),
+    sec('Body', nums.filter(q => q.x.g === 'Body')), sec('Labs', nums.filter(q => q.x.g === 'Labs')), sec('Dose', nums.filter(q => q.x.g === 'Dose')), changes, moments, group('Your routine', routine), group('From you', letters)].join('');
+
+  return `${top(recapTitle(m.k), 'milestones')}
+    <div class="wrap"><p class="mut" style="margin-top:4px">${U.fmt(m.from)} to ${U.fmt(end, { year: 1 })}, and how it compares with when you started.</p>
+    ${all.length > 1 ? `<div class="scroll chips" style="margin-top:14px">${[...all].reverse().map(x => `<button type="button" class="chip ${x === m ? 'on' : ''}" aria-pressed="${x === m}" data-a="rk" data-f="${x.k}">Month ${x.k}</button>`).join('')}</div>` : ''}
+    ${group('Add to this recap', missing)}
+    ${parts || '<p class="empty">Nothing was logged this month.</p>'}
+    ${latest ? `<p class="hint" style="margin-top:28px">Your next recap arrives on ${U.fmt(U.addMonths(S.set.startDate, m.k + 1), { wd: 1 })}.</p>` : ''}</div>`;
+}

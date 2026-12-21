@@ -4,15 +4,16 @@ import * as U from './util.js';
 import { S, DEF, find, med, hooks, afterQ, toast, saveSet, saveFailed, commit, put, startMoves, drafts, draftKey, sheet, initSheet, closeSheet } from './core.js';
 import { vToday, vJournal, journalList, vPhotos, vCompare, vTrends } from './views.js';
 import { vMore, vMeds, vLabs, vAppts, vMilestones, vReminders, vSettings, vSetup, labDefsForm, custForm, eraseForm, pinForm, icsFile, importForm, vHealth, healthPaste, runShortcut } from './pages.js';
-import { injForm, checkinForm, weeklyForm, labForm, apptForm, questionForm, firstForm, medForm, refillForm, vialForm, supplyForm, shootForm, photoView, quickAdd, togglePill, prnPill, pillDay, startFix, reopen, FORMS } from './forms.js';
+import { injForm, checkinForm, weeklyForm, labForm, apptForm, questionForm, firstForm, letterForm, letterView, tapMood, medForm, refillForm, vialForm, supplyForm, shootForm, photoView, quickAdd, togglePill, prnPill, pillDay, startFix, reopen, FORMS } from './forms.js';
 import { vSummary, sharePdf } from './summary.js';
+import { vRecap } from './recap.js';
 import { backup, restore } from './backup.js';
 import { initLock, lock, whenUnlocked } from './lock.js';
 import { migrate } from './migrate.js';
 const { $, $$ } = U;
 
-const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth };
-const PARENT = { compare: 'photos', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more' };
+const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth, recap: vRecap };
+const PARENT = { compare: 'photos', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more', recap: 'more' };
 const view = $('#view');
 
 let shownDay = '', shownPage = '', tapped = '';
@@ -67,7 +68,14 @@ const ACT = {
   jclear: () => { S.ui.jq = ''; render(); $('#jq')?.focus(); },
   startfix: startFix,
   draft: d => { const x = drafts().find(y => draftKey(y) === d.k); if (x) reopen(x); },
+  mood: d => { S.ui.ticked = 'mood'; return tapMood(d.k, +d.v); },
   checkin: () => checkinForm(),
+  letternew: () => letterForm(),
+  letter: d => letterView(find(d.id)),
+  recap: d => { S.ui.rk = +d.m; location.hash = '#recap'; },
+  rk: d => { S.ui.rk = +d.f; render(); },
+  pair: d => { S.ui.cmp = { pose: find(d.id).pose, a: d.id, b: d.b }; location.hash = '#compare'; },
+  askbk: (d, el) => saveSet(x => { x.askBackup = el.checked; }),
   weekly: () => weeklyForm(),
   shoot: () => shootForm(),
   first: () => firstForm(),
@@ -209,7 +217,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) text
 async function boot() {
   textSize();
   initLock();
-  initSheet(() => { if ($('#sheet').open) return; if ((S.ui.update || shownDay !== U.today() || drafts().length)) render(); if (tapped && !goTo(tapped)) toTop(); });
+  initSheet(() => { if ($('#sheet').open) return; if ((S.ui.update || shownDay !== U.today() || drafts().length || $('[data-a=draft]', view))) render(); if (tapped && !goTo(tapped)) toTop(); });
   let recs;
   try { recs = await DB.all('records'); }
   catch (e) {

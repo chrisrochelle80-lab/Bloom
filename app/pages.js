@@ -7,13 +7,13 @@ import { DATA_VERSION } from './migrate.js';
 import { flower } from './views.js';
 import {
   S, L, F, ICON, item, cap, find, med, injMeds, pillMeds, vol, doseOn, nextChange, regimens, nextDue, dosesLeft, pillDaysLeft, vials, expired, onSchedule, adherence, reschedule, milestones, top, after, sheet, toast,
-  commit, saveSet, saveFailed, rerender, DEF, INJ_NAMES, FREQ, SLOTS, WD, weekly, freqText, nextDueDay, LEVELS, wu, lu, shareOrDownload, sinceShot, clearDraft
+  commit, saveSet, saveFailed, rerender, DEF, INJ_NAMES, FREQ, SLOTS, WD, weekly, freqText, nextDueDay, LEVELS, wu, lu, shareOrDownload, sinceShot, clearDraft, monthMarks, recapTitle, arrivals, arrived, unread
 } from './core.js';
 const { $, $$, esc } = U;
 
 export function vMore() {
   const st = moreStatus(), dot = c => `<span class="dot ${c || 'off'}" role="img" aria-label="${DOTL[c] || ''}" ${c ? '' : 'aria-hidden="true"'}></span>`;
-  const items = [['meds', 'Medications'], ['labs', 'Lab results'], ['appts', 'Appointments and questions'], ['summary', 'Summary for your doctor'], ['milestones', 'Milestones and firsts'], ['health', 'Apple Health'], ['reminders', 'Reminders'], ['settings', 'Settings and backup']];
+  const items = [['meds', 'Medications'], ['labs', 'Lab results'], ['appts', 'Appointments and questions'], ['summary', 'Summary for your doctor'], ['milestones', 'Milestones, recaps and letters'], ['health', 'Apple Health'], ['reminders', 'Reminders'], ['settings', 'Settings and backup']];
   return `${top('More')}<div class="wrap"><label class="it chev first">${dot()}<span class="grow"><b>Import a file</b><small>Labs or medications Claude prepared for you</small></span><input type="file" accept=".json,application/json" id="importfile" class="vh"></label>
     ${items.map(([h, t]) => item(t, st[h] ? esc(st[h][1]) : '', { href: '#' + h, pre: dot(st[h]?.[0]), cls: 'chev' })).join('')}
     <p class="xs mut legend" style="margin-top:16px">${dot('g')} Up to date ${dot('y')} Due soon ${dot('r')} Needs attention</p>
@@ -125,9 +125,11 @@ export function vAppts() {
 // ---------- milestones ----------
 export function vMilestones() {
   const t = U.today(), ms = milestones().filter((m, i, a) => m.date <= t || a.findIndex(x => x.date > t) >= i - 2);
-  const fs = L('first');
+  const fs = L('first'), mm = monthMarks(t).at(-1), ls = L('letter'), first = U.addMonths(S.set.startDate, 1);
   return `${top('Milestones', 'more', '<button class="btn sm" data-a="first">Add a first</button>')}
     <div class="wrap">
+    <section class="sec"><h2>Monthly recap</h2>${mm ? item(recapTitle(mm.k), 'Photos, mood, measurements and good moments, then and now', { a: 'recap', data: `data-m="${mm.k}"`, cls: 'chev' }) : item('Your first month', `Arrives ${U.fmt(first, { wd: 1, year: 1 })}`, { a: 'recap', data: 'data-m="0"', cls: 'chev' })}</section>
+    <section class="sec"><div class="gh"><h2>Letters to yourself</h2><button class="lnk" data-a="letternew">Write one</button></div>${ls.length ? ls.map(l => item(`Written ${U.fmt(l.date, { year: 1 })}`, unread(l) ? 'Ready to open' : arrived(l) ? 'Opened' : `Sealed until ${U.fmt(arrivals(l)[0].date, { year: 1 })}`, { a: 'letter', data: `data-id="${l.id}"`, cls: 'chev' })).join('') : '<p class="empty">Write to the person you\'ll be. Bloom brings your letter back at 3, 6 and 12 months.</p>'}</section>
     <section class="sec"><h2>Firsts</h2>${fs.length ? fs.map(f => item(esc(f.title), [`${U.fmt(f.date, { wd: 1 })}, ${U.dayLabel(S.set.startDate, f.date).toLowerCase()}`, f.note && esc(f.note)].filter(Boolean).join('<br>'), { a: 'edit', data: `data-id="${f.id}"`, cls: 'chev' })).join('') : '<p class="empty">The small moments are the ones you\'ll want to remember: the first time a stranger gets it right, the first time you catch yourself in a mirror and smile. Save them here.</p>'}</section>
     <section class="sec"><h2>Your timeline</h2>${ms.map(m => `<div class="ms ${m.date <= t ? 'done' : ''}"><span class="d"></span><div><b>${m.label}</b><p class="xs mut">${U.fmt(m.date, { wd: 1, year: 1 })}</p></div><span class="sm ${m.date <= t ? 'mut' : 'b'}">${m.date <= t ? 'Reached' : U.rel(m.date)}</span></div>`).join('')}</section>
     </div>`;
@@ -149,7 +151,7 @@ export function ics() {
     lines.push('BEGIN:VEVENT', `UID:${uid}@bloom`, `DTSTAMP:${stamp}`, `DTSTART:${dt}`, 'DURATION:PT10M', `RRULE:${rule}`, `SUMMARY:${icsText(title)}`, `DESCRIPTION:${icsText(desc)}`,
       'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(title)}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
   };
-  if (r.check) ev('checkin', U.today(), r.checkAt || '21:00', 'FREQ=DAILY', r.discreet ? 'Bloom' : 'Daily check-in', 'About 30 seconds in Bloom.');
+  if (r.check) ev('checkin', U.today(), r.checkAt || '21:00', 'FREQ=DAILY', r.discreet ? 'Bloom' : 'Daily check-in', 'One tap in Bloom.');
   for (const m of injMeds()) {
     const { dose, interval } = doseOn(m);
     let d = nextDue(m); if (d < U.today()) d = U.today();
@@ -209,6 +211,7 @@ export function vSettings() {
     <section class="sec"><h2>Backup</h2>
       <p>${s.lastBackup ? `Last backup ${U.fmt(s.lastBackup, { year: 1 })}.` : 'No backup yet.'} Your journal lives only on this phone, so save a copy to iCloud Drive now and then. Photos are included.</p>
       <button class="btn wide" style="margin-top:14px" data-a="backup">Create backup</button>
+      <label class="row" style="margin-top:10px"><input type="checkbox" class="cb" data-a="askbk" ${s.askBackup === false ? '' : 'checked'}> Remind me after each shot</label>
       <label class="it chev" style="margin-top:12px"><span class="grow"><b>Restore from a backup</b></span><input type="file" accept=".json,application/json" id="restore" class="vh"></label>
       <label class="it chev"><span class="grow"><b>Import a file</b><small>Adds entries without touching what's here</small></span><input type="file" accept=".json,application/json" id="importfile" class="vh"></label></section>
     <section class="sec"><h2>Privacy</h2>${item('Passcode', s.pin ? 'On. Bloom locks when you leave it for 30 seconds.' : 'Off', { a: 'pin', go: s.pin ? 'Change' : 'Turn on' })}${s.pin ? '<button class="lnk" data-a="pinoff">Turn off passcode</button>' : ''}</section>

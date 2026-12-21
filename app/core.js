@@ -45,6 +45,7 @@ export const ICON = {
   first: svg('<path d="M12 3.5l2.5 5.3 5.8.7-4.3 4 1.1 5.7L12 16.4l-5.1 2.8L8 13.5l-4.3-4 5.8-.7z"/>'),
   regimen: svg('<path d="M4 7.5h9M18 7.5h2M4 16.5h2M11 16.5h9"/><circle cx="15.5" cy="7.5" r="2.5"/><circle cx="8.5" cy="16.5" r="2.5"/>'),
   question: svg('<path d="M4 5.5h16v11h-8.5L7 20.5v-4H4z"/><path d="M10.2 9.4a1.9 1.9 0 1 1 2.5 1.9c-.5.2-.7.5-.7 1M12 14v.1"/>'),
+  letter: svg('<rect x="3" y="5.5" width="18" height="13.5" rx="2.5"/><path d="M4 7.5l8 6 8-6"/>'),
   photo: svg('<rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M9 6l1.5-2h3L15 6"/>')
 };
 // One row in a list. go: words on the right; tick: true or false for a check circle.
@@ -216,6 +217,22 @@ export function milestones() {
   return out.map(([label, date]) => ({ label, date }));
 }
 
+// Each full month since the start date, oldest first. date is the month mark, the day after the month ends.
+export function monthMarks(t = U.today()) {
+  const s = S.set.startDate, out = [];
+  for (let k = 1, date; (date = U.addMonths(s, k)) <= t; k++) out.push({ k, from: U.addMonths(s, k - 1), date });
+  return out;
+}
+export const recapTitle = k => k === 1 ? 'Your first month' : `Month ${k}`;
+// A letter comes back at 3, 6 and 12 months, or at the next yearly marks if it was written after those.
+export const arrivals = l => [3, 6, ...Array.from({ length: 20 }, (_, y) => 12 * (y + 1))].map(n => ({ n, date: U.addMonths(S.set.startDate, n) })).filter(a => U.diff(l.date, a.date) >= 14).slice(0, 3);
+export const arrived = l => arrivals(l).filter(a => a.date <= U.today()).at(-1);
+export const unread = l => (arrived(l)?.n || 0) > (l.seen || 0);
+
+// Bloom asks for a backup after a shot, until there's one from that day or later. It can be turned off.
+export const shotLately = () => { const d = L('injection').find(r => r.date <= U.today())?.date; return d && U.diff(d, U.today()) <= 2 ? d : ''; };
+export const backupDue = () => S.set.askBackup !== false && !!shotLately() && (S.set.lastBackup || '') < shotLately();
+
 // ---------- persistence ----------
 // Every change goes through commit(). It writes to disk first, in one transaction, and only then
 // updates what's on screen, so the two can't disagree. Changes run one at a time and in order, so a
@@ -313,7 +330,7 @@ export function drafts() {
 }
 const setDrafts = l => { try { if (l.length) localStorage.setItem(DK, JSON.stringify(Object.fromEntries(l.map(d => [draftKey(d), d])))); else localStorage.removeItem(DK); } catch { } };
 export const clearDraft = d => setDrafts(d ? drafts().filter(x => draftKey(x) !== draftKey(d)) : []);
-const keepDraft = d => setDrafts([d, ...drafts().filter(x => draftKey(x) !== draftKey(d))]);
+export const keepDraft = d => setDrafts([d, ...drafts().filter(x => draftKey(x) !== draftKey(d))]);
 let resume = null, keepNow = null; // the draft being reopened; and a way to save the open form's draft at once
 export const resumeWith = (d, open) => { resume = d; try { open(); } finally { resume = null; } };
 document.addEventListener('visibilitychange', () => document.hidden && keepNow?.());
@@ -381,8 +398,9 @@ export function sheet(title, body, onSave, o = {}) {
   keepNow = null;
   if (o.draft) {
     was = JSON.stringify(typed(f));
-    const old = resume || drafts().find(x => draftKey(x) === draftKey(o.draft) && Date.now() - x.at < 12 * 36e5);
+    let old = resume || drafts().find(x => draftKey(x) === draftKey(o.draft) && Date.now() - x.at < 12 * 36e5);
     if (old) {
+      if (draftKey(old) !== draftKey(o.draft)) { clearDraft(old); keepDraft(old = { ...old, ...o.draft }); } // its entry has been saved since
       fill(f, old.vals); redo();
       $('.shb', d).insertAdjacentHTML('afterbegin', '<div class="note sm row sb" data-old><span>Picked up where you left off.</span><button type="button" class="lnk" data-fresh>Start over</button></div>');
       $('[data-fresh]', d).onclick = () => { fill(f, JSON.parse(was)); redo(); clearDraft(old); $('[data-old]', d).hidden = true; };
@@ -405,7 +423,7 @@ export const initSheet = onClose => $('#sheet').addEventListener('close', () => 
 export const closeSheet = () => $('#sheet').open && $('#sheet').close();
 
 export function top(title, back, right = '') {
-  const names = { more: 'More', photos: 'Photos', today: 'Today' };
+  const names = { more: 'More', photos: 'Photos', today: 'Today', milestones: 'Milestones' };
   return `<header class="top ${back ? 'sub' : ''}"><div class="wrap"><div>${back ? `<a class="back" href="#${back}">‹ ${names[back] || 'Back'}</a>` : ''}<h1>${title}</h1></div>${right}</div></header>`;
 }
 
