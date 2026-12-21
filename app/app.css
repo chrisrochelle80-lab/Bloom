@@ -249,6 +249,15 @@ body.setup #tabs { display: none; }
 .side img { width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 12px; display: block; }
 .side figcaption { font-size: 0.875rem; color: var(--mut); text-align: center; margin-top: 4px; }
 
+/* goals */
+.pb { display: block; height: 8px; border-radius: 4px; background: var(--soft); margin: 9px 0 3px; overflow: hidden; } .pb i { display: block; height: 100%; border-radius: 4px; background: var(--act); }
+.goal .pb { margin: 14px 0 0; } .goal h2 { font-size: 1.0625rem; margin: 22px 0 8px; } .goal + .btn { margin-top: 24px; }
+.wk { display: grid; grid-template-columns: repeat(7, 1fr); } .wk button { background: none; border: 0; padding: 4px 0; display: grid; justify-items: center; gap: 5px; } .wk small { color: var(--mut); }
+.wk button:disabled { opacity: .35; } .wk [aria-pressed=true] .ck { background: var(--act); border-color: var(--act); } .wk [aria-pressed=true] svg { opacity: 1; }
+.why { margin: 20px 0 0; padding: 14px 16px; border-radius: 14px; background: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; } .why small { display: block; color: var(--mut); margin-bottom: 4px; }
+.lnks { display: flex; flex-wrap: wrap; column-gap: 24px; margin-top: 10px; }
+.ideas h3 { margin: 24px 0 4px; } .ideas h3 + .it { border-top: 0; } .ideas h2 + h3 { margin-top: 14px; } .gh a.lnk { display: inline-flex; align-items: center; text-decoration: none; }
+
 /* recap and letters */
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: 100%; padding: 0; border: 0; background: none; text-align: center; }
 .pair + .pair { margin-top: 16px; }

@@ -33,3 +33,16 @@ export const sample = async ({ co, U }) => {
   });
   co.rerender();
 };
+
+// One goal of each kind, and one that has just been reached. Runs after the sample above.
+export const goals = async ({ co, U }) => {
+  const t = U.today(), D = n => U.add(t, -n), g = o => ({ type: 'goal', note: '', ...o });
+  await co.commit({ put: [
+    g({ id: 'gn', kind: 'num', date: D(60), metric: 'm:waist', title: 'Waist', base: 34, target: 32, dir: -1, by: U.add(t, 90), note: 'So my clothes sit the way I picture them.' }),
+    g({ id: 'gr', kind: 'num', date: D(60), metric: 's:mood', title: 'Mood', base: 2.6, target: 3.2, dir: 1 }),
+    g({ id: 'gh', kind: 'habit', date: D(30), title: 'Voice practice', per: 7, ticks: [D(12), D(9), D(1)] }),
+    g({ id: 'go', kind: 'once', date: D(20), title: 'Find an outfit', by: U.add(t, 5) }),
+    g({ id: 'gd', kind: 'once', date: D(20), title: 'Tell someone', reached: D(4) }), g({ id: 'gp', kind: 'habit', date: D(20), title: 'On hold', per: 2, paused: true })
+  ] });
+  co.rerender();
+};

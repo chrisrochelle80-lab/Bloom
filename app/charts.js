@@ -8,14 +8,14 @@ const short = t => new Date(t).toLocaleDateString(undefined, { month: 'short', d
 const zoom = () => Math.min(1.3, (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16);
 const num = v => Math.abs(v) >= 100 ? String(Math.round(v)) : String(+v.toFixed(1));
 
-// o: { series: [{ pts: [[ms, v]], raw: [[ms, v]], dash, name }], x0, x1, min, max, ticks: [[v, label]], band, shots: [ms], start, step, fmt, unit, label }
+// o: { series: [{ pts: [[ms, v]], raw: [[ms, v]], dash, name }], x0, x1, min, max, ticks: [[v, label]], band, goal, shots: [ms], start, step, fmt, unit, label }
 export function lineChart(el, o) {
   const all = o.series.flatMap(s => [...s.pts, ...(s.raw || [])]);
   if (!all.length) { el.innerHTML = `<p class="empty">${esc(o.empty || 'Nothing here yet.')}</p>`; return; }
   const W = Math.max(240, el.clientWidth || 320), z = zoom(), H = 216, B = o.shots ? 36 + 16 * z : 12 + 16 * z, T = o.ticks ? 8 + 16 * z : 14, f = o.fmt || num;
   let x0 = o.x0 ?? Math.min(...all.map(p => p[0])), x1 = o.x1 ?? Math.max(...all.map(p => p[0]));
   if (x1 - x0 < 6 * DAY) x0 = x1 - 6 * DAY;
-  const ys = all.map(p => p[1]).concat((o.band || []).filter(v => v != null));
+  const ys = all.map(p => p[1]).concat([...(o.band || []), o.goal].filter(v => v != null));
   let y0 = o.min ?? Math.min(...ys), y1 = o.max ?? Math.max(...ys);
   if (o.min == null) { const pad = (y1 - y0) * .14 || Math.max(1, Math.abs(y1) * .02); y0 -= pad; y1 += pad; }
   const ticks = o.ticks || [0, 1, 2, 3].map(i => { const v = y0 + (y1 - y0) * (i + .35) / 3.7; return [v, f(v)]; });
@@ -29,6 +29,10 @@ export function lineChart(el, o) {
   for (const [v, l] of ticks) {
     g += `<line x1="${o.ticks ? 0 : L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" class="g"/>`;
     if (l) words += o.ticks ? `<text x="0" y="${Y(v) - 7}">${esc(l)}</text>` : `<text x="${L - 8}" y="${Y(v) + 4.5}" text-anchor="end">${esc(l)}</text>`;
+  }
+  if (o.goal != null) {
+    const y = Y(o.goal), r = !!o.ticks; // the name goes where the line is least likely to be
+    g += `<line x1="${L}" x2="${R}" y1="${y}" y2="${y}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="6 5"/>`; words += `<text x="${r ? R : L + 4}" y="${y - 7}" ${r ? 'text-anchor="end"' : ''}>Your goal</text>`;
   }
   if (o.start > x0 + DAY && o.start < x1) g += `<line x1="${X(o.start)}" x2="${X(o.start)}" y1="${T}" y2="${H - B}" stroke="var(--edge)" stroke-dasharray="3 4"/>`, words += `<text x="${X(o.start) + 6}" y="${T + 14}">Day 1</text>`;
   g += `<text x="${L}" y="${H - 4}">${short(x0)}</text><text x="${W}" y="${H - 4}" text-anchor="end">${x1 >= Date.now() - DAY ? 'Today' : short(x1)}</text>`;

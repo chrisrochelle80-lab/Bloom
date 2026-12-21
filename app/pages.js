@@ -13,7 +13,7 @@ const { $, $$, esc } = U;
 
 export function vMore() {
   const st = moreStatus(), dot = c => `<span class="dot ${c || 'off'}" role="img" aria-label="${DOTL[c] || ''}" ${c ? '' : 'aria-hidden="true"'}></span>`;
-  const items = [['meds', 'Medications'], ['labs', 'Lab results'], ['appts', 'Appointments and questions'], ['summary', 'Summary for your doctor'], ['milestones', 'Milestones, recaps and letters'], ['health', 'Apple Health'], ['reminders', 'Reminders'], ['settings', 'Settings and backup']];
+  const items = [['meds', 'Medications'], ['labs', 'Lab results'], ['appts', 'Appointments and questions'], ['summary', 'Summary for your doctor'], ['goals', 'Goals'], ['milestones', 'Milestones, recaps and letters'], ['health', 'Apple Health'], ['reminders', 'Reminders'], ['settings', 'Settings and backup']];
   return `${top('More')}<div class="wrap"><label class="it chev first">${dot()}<span class="grow"><b>Import a file</b><small>Labs or medications Claude prepared for you</small></span><input type="file" accept=".json,application/json" id="importfile" class="vh"></label>
     ${items.map(([h, t]) => item(t, st[h] ? esc(st[h][1]) : '', { href: '#' + h, pre: dot(st[h]?.[0]), cls: 'chev' })).join('')}
     <p class="xs mut legend" style="margin-top:16px">${dot('g')} Up to date ${dot('y')} Due soon ${dot('r')} Needs attention</p>
@@ -42,6 +42,8 @@ function moreStatus() {
   // Apple Health: last sync. Green within 2 days, yellow within a week
   const h = L('health')[0];
   if (h) out.health = [age(h.date, 2, 7), `Latest reading ${ago(h.date)}`];
+  const gs = L('goal').filter(g => !g.reached && !g.paused).length;
+  if (gs) out.goals = ['', `${gs} in progress`];
   // backup: green within 2 weeks, yellow within a month
   if (s.lastBackup) out.settings = [age(s.lastBackup, 14, 30), `Backed up ${ago(s.lastBackup)}`];
   else if (S.recs.length) out.settings = ['r', 'No backup yet'];

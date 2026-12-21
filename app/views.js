@@ -5,6 +5,7 @@ import {
   S, L, med, injMeds, pillMeds, vol, doseOn, regimens, nextDue, lastInj, suggestSite, siteName, activeVial, vials, expired, dosesLeft, pillDaysLeft, planOn, drafts, draftKey, onSchedule, adherence, milestones, poseName, POSES,
   LEVELS, ICON, word, monthMarks, recapTitle, arrivals, arrived, unread, shotLately, backupDue, item, top, wu, lu, standalone, blobUrl, after, rerender, weekly, dueOn, nextDueDay
 } from './core.js';
+import { goalRows, goalsMet, goalMetrics, progress, live } from './goals.js';
 const { $, $$, esc } = U;
 
 const greet = () => {
@@ -99,6 +100,7 @@ export function vToday() {
     !lp && item('A first set of photos', 'To compare with later', { a: 'shoot', go: 'Take' }),
     !lw && item('Your measurements', 'A few minutes with a tape measure', { a: 'weekly', go: 'Start' }),
     !L('letter').length && item('A letter to yourself', 'To read when you look back', { a: 'letternew', go: 'Write' }),
+    !L('goal').length && item('A goal or two', 'Something to aim for, big or small', { href: '#goals', cls: 'chev' }),
     !L('lab').length && item('Your latest lab results', 'To see how your levels change', { a: 'labadd', go: 'Add' }),
     m0 && !L('vial').length && item('Your vial', 'Bloom then counts the doses left in it', { a: 'addvial', data: `data-med="${m0.id}"`, go: 'Add' }),
     !s.remind.made && item('Reminders', 'Shot days and pills in your Calendar', { href: '#reminders', cls: 'chev' }),
@@ -107,6 +109,7 @@ export function vToday() {
   // Letters that have come back, and the monthly recap for its first week.
   const news = L('letter').filter(unread).map(l => item('A letter from you has arrived', `Written ${U.fmt(l.date, { year: 1 })}`, { a: 'letter', data: `data-id="${l.id}"`, go: 'Open' })), mm = monthMarks(t).at(-1);
   if (mm && U.diff(mm.date, t) < 7) news.push(item(mm.k === 1 ? 'Your first month, then and now' : `Month ${mm.k}, then and now`, 'Photos, mood, measurements and good moments', { a: 'recap', data: `data-m="${mm.k}"`, cls: 'chev' }));
+  news.push(...goalsMet());
   // Good moments and photos from about this day a month, three months, six months or a year ago.
   const back = []; for (const [k, l] of [[12, 'A year ago'], [6, 'Six months ago'], [3, 'Three months ago'], [1, 'A month ago']]) {
     const d = U.addMonths(t, -k), gap = r => Math.abs(U.diff(r.date, d)), near = list => list.filter(r => gap(r) <= 3).sort((a, b) => gap(a) - gap(b))[0], r = near(L('first')) || near(L('checkin').filter(x => x.win)), p = near(L('photo'));
@@ -121,6 +124,7 @@ export function vToday() {
   return `${hero}<div class="wrap">
     ${group('Today', `<span>${done === list.length ? 'All done' : `${done} of ${list.length} done`}</span>`, [...list.map(x => x[1]), more, missed ? `<button class="it lnk first" data-a="pillday">Yesterday: ${U.plural(missed, 'pill')} not ticked</button>` : ''])}
     ${group('Ready for you', '', news)}
+    ${group('Goals', '<a class="lnk" href="#goals">See all</a>', goalRows(tick))}
     ${group('Worth a look', '', al)}
     ${group(n < 0 ? 'Before you start' : 'Getting started', '', prep)}
     ${group('Coming up', '<button class="lnk" data-a="add">Add</button>', up.length ? up : ['<p class="empty">Nothing coming up.</p>'])}
@@ -256,7 +260,7 @@ function between(x, x0) {
 const NOUN = { body: 'Feeling at home in your body', sensitivity: 'Your emotional sensitivity' };
 
 // Everything that can be charted, in one list. k is the key, g the group it's listed under.
-export function measuresAll() {
+export function measuresAll(empty) {
   const s = S.set, P = (list, get) => list.map(r => [U.ms(r.date), get(r)]).filter(p => p[1] != null).sort((a, b) => a[0] - b[0]);
   const cis = L('checkin'), hl = L('health'), wk = L('weekly'), labs = L('lab').filter(r => r.date <= U.today()), out = [];
   for (const x of s.scales) out.push({ k: 's:' + x.k, g: 'Mind and mood', l: x.l, noun: NOUN[x.k] || `Your ${x.l.replace(/^./, c => c.toLowerCase())}`, pts: P(cis, r => r.scales?.[x.k]), scale: x, smooth: true, near: .25, of: 'check-ins' });
@@ -267,10 +271,10 @@ export function measuresAll() {
   out.push({ k: 'sleep', g: 'Body', l: 'Hours of sleep', noun: 'Your sleep', unit: 'hours', pts: P(hl, r => r.sleep), smooth: true, near: .3, of: 'nights' });
   for (const l of s.labs) out.push({ k: 'l:' + l.k, g: 'Labs', l: l.l, noun: `Your ${/^[A-Z]{2,}/.test(l.l) ? l.l : l.l.toLowerCase()}`, unit: l.u, pts: P(labs, r => r.vals?.[l.k]), ends: true, near: 0, lab: l });
   for (const m of injMeds()) out.push({ k: 'd:' + m.id, g: 'Dose', l: m.name || 'Dose', noun: 'Your dose', unit: 'mg', pts: regimens(m.id).filter(r => r.date <= U.today()).map(r => [U.ms(r.date), r.dose]).filter(p => p[1] != null), ends: true, near: 0, step: true });
-  return out.filter(x => x.pts.length);
+  return empty ? out : out.filter(x => x.pts.length);
 }
 // How a value of this kind is written.
-const show = (x, v) => x.scale ? v.toFixed(1) : x.round ? String(Math.round(v)) : String(x.lab ? U.r3(v) : U.r1(v));
+export const show = (x, v) => x.scale ? v.toFixed(1) : x.round ? String(Math.round(v)) : String(x.lab ? U.r3(v) : U.r1(v));
 // First and latest values in the range: an average of a few for everyday readings, single values for labs and tape measurements.
 export function thenNow(x, x0, x1 = Infinity, most = 7) {
   const inside = q => q[0] >= x0 && q[0] <= x1, p = x.pts.filter(inside), k = x.ends ? 1 : Math.min(7, most, Math.floor(p.length / 2)); if (p.length < (x.ends ? 2 : 4)) return null;
@@ -293,7 +297,9 @@ export function vTrends() {
   const s = S.set, t = U.today(), tr = S.ui.tr ||= { range: 0, sel: '' }, all = measuresAll();
   const x = all.find(m => m.k === tr.sel) || all.find(m => m.k === 's:mood') || all[0];
   const first = Math.min(...all.map(m => m.pts[0][0]), U.ms(t)), x0 = tr.range ? Math.max(first, U.ms(U.add(t, 1 - tr.range))) : first, x1 = U.ms(t);
-  const inR = r => U.ms(r.date) >= x0 && r.date <= t, tn = x && thenNow(x, x0), [h, p] = sentence(x, tn, tr.range);
+  const inR = r => U.ms(r.date) >= x0 && r.date <= t, tn = x && thenNow(x, x0), [h, p0] = sentence(x, tn, tr.range);
+  const goal = x && L('goal').find(g => g.kind === 'num' && live(g) && g.metric === x.k), gp = goal && progress(goal), aim = goal && `${show(x, goal.target).replace(/\.0$/, '')}${x.unit ? ' ' + x.unit : ''}`;
+  const p = p0 + (goal && gp.cur != null ? gp.there ? ` That's your goal of ${aim}.` : ` Your goal is ${aim}.` : ''), aims = x && !goal && (x.scale || (x.g === 'Body' && x.k !== 'bp'));
   // a stepped dose line carries on from before the range and up to today
   const cut = m => { const l = m.pts.filter(q => q[0] >= x0); if (!m.step) return l; const b = m.pts.filter(q => q[0] < x0).at(-1); const out = b ? [[x0, b[1]], ...l] : l; return out.length ? [...out, [x1, out.at(-1)[1]]] : out; };
   const injs = L('injection').filter(r => r.date <= t).reverse(), shots = injs.map(r => U.ms(r.date)), bt = x && between(x, x0);
@@ -305,7 +311,7 @@ export function vTrends() {
     lineChart(el, {
       series: two?.length ? [{ pts: raw, name: 'top number' }, { pts: two, name: 'bottom number', dash: true }] : [x.smooth ? { pts: rolling(raw), raw, faint: raw.length > MANY } : { pts: raw }],
       x0, x1, shots, start: U.ms(s.startDate), step: x.step, unit: x.unit, fmt: num, label: `${h}. ${p}`, empty: 'Nothing in this range.',
-      ...(x.scale ? { min: .8, max: 5.1, ticks: [[1, x.scale.lo || '1'], [2, ''], [3, ''], [4, ''], [5, x.scale.hi || '5']], fmt: v => Number.isInteger(v) ? String(v) : v.toFixed(1) } : {}), ...(x.lab ? { band: [x.lab.lo, x.lab.hi] } : {})
+      ...(x.scale ? { min: .8, max: 5.1, ticks: [[1, x.scale.lo || '1'], [2, ''], [3, ''], [4, ''], [5, x.scale.hi || '5']], fmt: v => Number.isInteger(v) ? String(v) : v.toFixed(1) } : {}), ...(x.lab ? { band: [x.lab.lo, x.lab.hi] } : {}), ...(goal ? { goal: goal.target } : {})
     });
     $$('.sp').forEach(e => { const m = all.find(q => q.k === e.dataset.k); spark(e, m.smooth ? rolling(cut(m)) : cut(m), { x0, x1, step: m.step, ...(m.scale ? { min: 1, max: 5 } : {}) }); });
     const tb = $('#nums'); if (tb) tb.ontoggle = () => { if (tb.open) $('tbody', tb).innerHTML = [...cut(x)].reverse().slice(0, 120).map(q => `<tr><td>${U.fmt(U.ymd(new Date(q[0])), { wd: 1 })}</td><td class="n">${num(q[1])}${x.two ? '/' + (two.find(z => z[0] === q[0])?.[1] ?? '–') : ''} ${esc(x.unit || '')}</td></tr>`).join(''); };
@@ -333,6 +339,7 @@ export function vTrends() {
   return `<div class="wrap"><div class="say"><h1>${esc(h)}</h1><p>${esc(p)}</p></div>
     <div class="chart" id="main" style="min-height:${x ? 216 : 0}px"></div>
     ${x ? `<p class="hint">${[x.smooth && (x.pts.filter(q => q[0] >= x0).length > MANY ? 'Line is a 7-day average.' : `Line is a 7-day average, dots are single ${x.of}.`), ir.length && 'Pink petals are shots.', 'Drag to read a day.'].filter(Boolean).join(' ')}</p>` : ''}
+    ${goal ? `<button type="button" class="lnk" data-a="goal" data-id="${goal.id}">See your goal</button>` : aims ? `<button type="button" class="lnk" data-a="goalfor" data-f="${esc(x.k)}">Set a goal for ${esc(x.l.toLowerCase())}</button>` : ''}
     <div class="seg" style="margin-top:14px">${[[30, '30 days'], [90, '90 days'], [365, 'Year'], [0, 'All']].map(([v, l]) => `<button type="button" class="${tr.range === v ? 'on' : ''}" aria-pressed="${tr.range === v}" data-a="range" data-f="${v}">${l}</button>`).join('')}</div>
     ${bt ? `<section class="sec"><h2>Between shots</h2><p class="sm">${esc(bt.text)}</p><div class="chart" id="cyc"></div><p class="hint">Averages across ${bt.n} shots. Pink is shot day, and the numbers are days after it.${bt.clear ? ' Worth telling your provider about if it keeps showing up.' : ''}</p></section>` : ''}
     ${groups}

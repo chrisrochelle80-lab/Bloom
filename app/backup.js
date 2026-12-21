@@ -154,10 +154,10 @@ function confirmRestore(file, b, key) {
 
 // ---------- values from files ----------
 // Files can be edited by hand or damaged, so numbers must be numbers and ids plain before they're kept.
-const NUM = new Set('seen conc dose doseMg interval volMl usedMl pain weight sys dia hr fat sleep remainMl totalMl stock perDose refillAt used slot count perInj lvl n w h at'.split(' '));
-const IDS = new Set('id k medId vialId type pose units'.split(' ')), DATES = new Set('date exp from startDate lastBackup healthSync'.split(' '));
+const NUM = new Set('seen base target dir per conc dose doseMg interval volMl usedMl pain weight sys dia hr fat sleep remainMl totalMl stock perDose refillAt used slot count perInj lvl n w h at'.split(' '));
+const IDS = new Set('id k medId vialId type pose units metric'.split(' ')), DATES = new Set('date by reached exp from startDate lastBackup healthSync'.split(' '));
 export function tidy(v, key, up) {
-  if (Array.isArray(v)) return v.map(x => tidy(x, key === 'days' ? 'n' : key === 'sup' ? 'id' : '', key));
+  if (Array.isArray(v)) return v.map(x => tidy(x, key === 'days' ? 'n' : key === 'sup' ? 'id' : key === 'ticks' ? 'date' : '', key));
   if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k.replace(/[<>"'&]/g, ''), tidy(x, /^(vals|meas)$/.test(key) || (key === 'scales' && !up) ? 'n' : k, key || up)]));
   if (v == null || typeof v === 'boolean') return v;
   if (NUM.has(key) || (up === 'labs' && /^(lo|hi)$/.test(key))) return U.num(v);

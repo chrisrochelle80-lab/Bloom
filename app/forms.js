@@ -2,6 +2,7 @@
 import { DB } from './db.js';
 import { hasCamera, takePhoto } from './camera.js';
 import { backup } from './backup.js';
+import { goalForm, goalNew, goalView } from './goals.js';
 import * as U from './util.js';
 import {
   S, L, F, ICON, word, siteName, cap, find, med, injMeds, commit, put, saveSet, sheet, toast, rerender, vol, strength, suggestSite, activeVial, expired,
@@ -13,7 +14,7 @@ const today = U.today;
 const check = (name, on, label) => `<label class="row"><input type="checkbox" class="cb" name="${name}" ${on ? 'checked' : ''}> ${label}</label>`;
 
 // Generic delete with undo.
-function deleter(rec, label) {
+export function deleter(rec, label) {
   return async () => {
     await commit({ del: [rec.id] });
     rerender();
@@ -298,9 +299,9 @@ export function questionForm(rec) {
     rerender();
   }, { draft: { type: 'question', id: rec.id }, del: isNew ? null : deleter(rec, 'Question') });
 }
-export function firstForm(rec) {
+export function firstForm(rec, pre) {
   const isNew = !rec;
-  rec = rec || { type: 'first', date: U.today(), title: '', note: '' };
+  rec = rec || { type: 'first', date: U.today(), title: '', note: '', ...pre };
   const body = `${F.date('date', 'Date', rec.date, `required max="${today()}"`)}
     ${F.text('title', 'What happened?', rec.title, 'required placeholder="First time someone used my name, first bra, first compliment…"')}
     ${F.area('note', 'The story', rec.note)}`;
@@ -552,19 +553,19 @@ export function photoView(p) {
 
 // ---------- quick add ----------
 export function quickAdd() {
-  const items = [['inj', 'Shot', 'injection'], ['checkin', 'Check-in', 'checkin'], ['weekly', 'Body check', 'weekly'], ['shoot', 'Photos', 'photo'], ['lab', 'Lab results', 'lab'], ['appt', 'Appointment', 'appt'], ['question', 'Question for your provider', 'question'], ['first', 'A first worth keeping', 'first'], ['letter', 'A letter to yourself', 'letter']];
+  const items = [['inj', 'Shot', 'injection'], ['checkin', 'Check-in', 'checkin'], ['weekly', 'Body check', 'weekly'], ['shoot', 'Photos', 'photo'], ['lab', 'Lab results', 'lab'], ['appt', 'Appointment', 'appt'], ['question', 'Question for your provider', 'question'], ['first', 'A first worth keeping', 'first'], ['letter', 'A letter to yourself', 'letter'], ['goal', 'A goal', 'goal']];
   sheet('Add', `<div>${items.map(([a, t, ic]) => `<button type="button" class="it chev" data-q="${a}"><span class="ic ${a === 'inj' ? 'cyc' : ''}">${ICON[ic]}</span><span class="grow"><b>${t}</b></span></button>`).join('')}</div>`, null, {
     init: f => f.addEventListener('click', e => {
       const b = e.target.closest('[data-q]'); if (!b) return;
       closeSheet();
-      ({ inj: () => injForm(), checkin: () => checkinForm(), weekly: () => weeklyForm(), shoot: () => shootForm(), lab: () => labForm(), appt: () => apptForm(), question: () => questionForm(), first: () => firstForm(), letter: () => letterForm() })[b.dataset.q]();
+      ({ inj: () => injForm(), checkin: () => checkinForm(), weekly: () => weeklyForm(), shoot: () => shootForm(), lab: () => labForm(), appt: () => apptForm(), question: () => questionForm(), first: () => firstForm(), letter: () => letterForm(), goal: () => goalNew() })[b.dataset.q]();
     })
   });
 }
 
 // Open a form again with what was typed in it before.
 const OPEN = {
-  injection: d => injForm(find(d.id), d.med), letter: d => letterForm(find(d.id)), weekly: d => weeklyForm(find(d.id)), lab: d => labForm(find(d.id)),
+  injection: d => injForm(find(d.id), d.med), letter: d => letterForm(find(d.id)), goal: d => goalForm(find(d.id), d.med), weekly: d => weeklyForm(find(d.id)), lab: d => labForm(find(d.id)),
   appt: d => apptForm(find(d.id)), question: d => questionForm(find(d.id)), first: d => firstForm(find(d.id)), vial: d => vialForm(find(d.id), d.med)
 };
 // A check-in belongs to its day, which may have been saved some other way or have passed since.
@@ -574,4 +575,4 @@ export function reopen(d) {
   resumeWith(d, () => OPEN[d.type](d));
 }
 
-export const FORMS = { injection: r => injForm(r), checkin: r => checkinForm(r), weekly: r => weeklyForm(r), lab: r => labForm(r), appt: r => apptForm(r), question: r => questionForm(r), first: r => firstForm(r), photo: r => photoView(r), vial: r => vialForm(r), regimen: r => regimenForm(r), letter: r => letterView(r) };
+export const FORMS = { injection: r => injForm(r), checkin: r => checkinForm(r), weekly: r => weeklyForm(r), lab: r => labForm(r), appt: r => apptForm(r), question: r => questionForm(r), first: r => firstForm(r), photo: r => photoView(r), vial: r => vialForm(r), regimen: r => regimenForm(r), letter: r => letterView(r), goal: r => goalView(r) };

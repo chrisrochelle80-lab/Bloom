@@ -7,13 +7,14 @@ import { vMore, vMeds, vLabs, vAppts, vMilestones, vReminders, vSettings, vSetup
 import { injForm, checkinForm, weeklyForm, labForm, apptForm, questionForm, firstForm, letterForm, letterView, tapMood, medForm, refillForm, vialForm, supplyForm, shootForm, photoView, quickAdd, togglePill, prnPill, pillDay, startFix, reopen, FORMS } from './forms.js';
 import { vSummary, sharePdf } from './summary.js';
 import { vRecap } from './recap.js';
+import { vGoals, goalNew, goalForm, goalIdea, goalView, tickHabit, finish } from './goals.js';
 import { backup, restore } from './backup.js';
 import { initLock, lock, whenUnlocked } from './lock.js';
 import { migrate } from './migrate.js';
 const { $, $$ } = U;
 
-const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth, recap: vRecap };
-const PARENT = { compare: 'photos', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more', recap: 'more' };
+const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth, recap: vRecap, goals: vGoals };
+const PARENT = { compare: 'photos', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more', recap: 'more', goals: 'more' };
 const view = $('#view');
 
 let shownDay = '', shownPage = '', tapped = '';
@@ -75,6 +76,12 @@ const ACT = {
   recap: d => { S.ui.rk = +d.m; location.hash = '#recap'; },
   rk: d => { S.ui.rk = +d.f; render(); },
   pair: d => { S.ui.cmp = { pose: find(d.id).pose, a: d.id, b: d.b }; location.hash = '#compare'; },
+  goalnew: () => goalNew(),
+  goalfor: d => goalForm(null, 'num', { metric: d.f }),
+  gidea: d => goalIdea(+d.i, +d.j),
+  goal: d => goalView(find(d.id)),
+  gtick: d => { S.ui.ticked = d.id; return tickHabit(d.id); },
+  gdone: d => { S.ui.ticked = d.id; return finish(d.id); },
   askbk: (d, el) => saveSet(x => { x.askBackup = el.checked; }),
   weekly: () => weeklyForm(),
   shoot: () => shootForm(),
@@ -144,7 +151,8 @@ document.addEventListener('submit', async e => {
 function toUnits(units) {
   const kg = 0.45359237, cm = 2.54, metric = units === 'metric';
   const w = v => v == null ? v : U.r2(metric ? v * kg : v / kg), l = v => v == null ? v : U.r2(metric ? v * cm : v / cm);
-  return S.recs.filter(r => r.weight != null || r.type === 'weekly').map(r => r.type === 'weekly'
+  const goal = r => { const f = r.metric === 'weight' ? w : l; return { ...r, base: f(r.base), target: f(r.target) }; };
+  return S.recs.filter(r => r.weight != null || r.type === 'weekly' || (r.type === 'goal' && /^(weight$|m:)/.test(r.metric))).map(r => r.type === 'goal' ? goal(r) : r.type === 'weekly'
     ? { ...r, meas: Object.fromEntries(Object.entries(r.meas || {}).map(([k, v]) => [k, k === 'weight' ? w(v) : l(v)])) }
     : { ...r, weight: w(r.weight) });
 }
