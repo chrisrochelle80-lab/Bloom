@@ -9,7 +9,16 @@ export const uid = () => Date.now().toString(36) + Math.random().toString(36).sl
 
 const pad = n => String(n).padStart(2, '0');
 export const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-export const today = () => ymd(new Date());
+// The day you're living. Until four in the morning it's still last night, so a late check-in or pill lands on
+// the day it belongs to. Today has a button to start the new day sooner.
+const NIGHT = 4, KEY = 'bloom-day';
+let begun = null; try { begun = localStorage.getItem(KEY); } catch { }
+export const calendarDay = () => ymd(new Date());
+export const lateNight = () => new Date().getHours() < NIGHT && begun !== calendarDay();
+export const today = () => lateNight() ? add(calendarDay(), -1) : calendarDay();
+export const startDay = () => { begun = calendarDay(); try { localStorage.setItem(KEY, begun); } catch { } };
+// When something was saved, as a time on the day it was saved for: 12:20 at night on the day before is 24:20.
+export const savedAt = (at, date) => { const d = new Date(at), c = ymd(d), t = h => `${pad(h)}:${pad(d.getMinutes())}`; return c === date ? t(d.getHours()) : d.getHours() < NIGHT && add(c, -1) === date ? t(d.getHours() + 24) : ''; };
 export const nowTime = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
 // Parse YYYY-MM-DD as a local date (never UTC).

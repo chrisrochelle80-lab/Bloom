@@ -10,8 +10,10 @@ import { labRows, hairRows, hairWords, lowNote } from './care.js';
 import { voiceRows, voiceWords } from './voice.js';
 import { lightToday, regrowRows } from './regrow.js';
 import { paperRows, happened } from './papers.js';
+import { calendarAlert } from './remind.js';
 const { $, $$, esc } = U;
 
+const weekday = d => U.pd(d).toLocaleDateString(undefined, { weekday: 'long' });
 const greet = () => {
   const h = new Date().getHours(), n = S.set.name ? `, ${esc(S.set.name)}` : '';
   return (h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') + n;
@@ -25,6 +27,7 @@ function alerts() {
   if (!standalone()) add('Add Bloom to your Home Screen', 'In Safari, tap Share, then "Add to Home Screen". Bloom opens full screen, and iPhone keeps your journal safe from Safari\'s automatic cleanup.', {});
   const first = L('injection').at(-1)?.date;
   if (first && first !== s.startDate && !s.keepStart && Math.abs(U.diff(first, s.startDate)) <= 14) add('Which day is Day 1?', `Your first shot is logged on ${U.fmt(first)}, and your start date says ${U.fmt(s.startDate)}.`, { a: 'startfix', go: 'Choose' });
+  const cal = calendarAlert(); if (cal) add(cal.h, cal.p, { href: '#reminders' });
   for (const m of injMeds()) {
     const n = dosesLeft(m);
     if (n != null && n <= 2) add(n === 0 ? `${m.name}: no full dose left` : `${m.name}: ${U.plural(n, 'dose')} left`, 'Time to ask for a refill or open a new vial.', { href: '#meds' });
@@ -132,6 +135,7 @@ export function vToday() {
   const al = alerts().map(a => a.a || a.href ? item(esc(a.h), esc(a.p), { ...a, pre: '<span class="dot y"></span>', cls: a.href ? 'chev' : '' }) : `<div class="it"><span class="dot y"></span><span class="grow"><b>${esc(a.h)}</b><small>${esc(a.p)}</small></span></div>`);
   const group = (h, right, rows) => rows.length ? `<section class="sec" style="margin-top:18px"><div class="gh"><h2>${h}</h2>${right}</div>${rows.join('')}</section>` : '';
   return `${hero}<div class="wrap">${lowNote()}
+    ${U.lateNight() ? `<div style="margin-top:18px">${item(`Still ${weekday(t)}`, `Until 4 am, what you log counts for ${weekday(t)}`, { a: 'startday', go: `Start ${weekday(U.calendarDay())}`, cls: 'first' })}</div>` : ''}
     ${group('Today', `<span>${done === list.length ? 'All done' : `${done} of ${list.length} done`}</span>`, [...list.map(x => x[1]), more, missed ? `<button class="it lnk first" data-a="pillday">Yesterday: ${U.plural(missed, 'pill')} not ticked</button>` : ''])}
     ${group('Ready for you', '', news)}
     ${group('Goals', '<a class="lnk" href="#goals">See all</a>', goalRows(tick))}
@@ -183,7 +187,7 @@ export function vJournal() {
     <p class="hint" id="jn" role="status">${note}</p><div id="jlist">${list}</div></div>`;
 }
 // For putting a day in order: the entry's own time, or when it was saved if that was the same day.
-const when = r => { const s = !r.time && r.at ? new Date(r.at) : null; return `${r.date} ${r.time || (s && U.ymd(s) === r.date ? s.toTimeString().slice(0, 5) : '')} ${r.at || 0}`; };
+const when = r => `${r.date} ${r.time || (r.at ? U.savedAt(r.at, r.date) : '')} ${r.at || 0}`;
 // The entries that match, and how many there are when you're searching.
 export function journalList() {
   const f = S.ui.jf || 'all', lim = S.ui.jlim || 60, q = (S.ui.jq || '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -399,7 +403,7 @@ export function vTrends() {
   const sym = Object.entries(sc).sort((a, b) => b[1] - a[1]).slice(0, 8);
   const bar = (l, pct, v) => `<div><span>${esc(l)}</span><span class="tr"><i style="width:${pct}%"></i></span><span>${v}</span></div>`;
   const ir = injs.filter(inR), { ok, n } = onSchedule(ir), si = {}; for (const r of ir) if (r.site) si[r.site] = (si[r.site] || 0) + 1;
-  const sites = Object.entries(si).sort((a, b) => b[1] - a[1]), adh = pillMeds().filter(m => m.slots.length).map(m => [m, adherence(m, U.add(t, -29), t)]).filter(q => q[1]);
+  const sites = Object.entries(si).sort((a, b) => b[1] - a[1]), adh = pillMeds().filter(m => m.slots.length).map(m => [m, adherence(m, U.add(t, -29), t)]).filter(q => q[1]?.due), away = Math.max(0, ...adh.map(q => q[1].off));
 
   return `<header class="say ${x ? '' : 'short'}"><div class="wrap"><h1>${esc(h)}</h1><p>${esc(p)}</p></div></header><div class="wrap">
     ${x ? '<div class="chart" id="main" style="min-height:216px"></div>' : ''}
@@ -413,6 +417,6 @@ export function vTrends() {
     ${heat}
     ${sym.length ? `<section class="sec"><h2>Symptoms</h2><p class="hint" style="margin:0 0 8px">Days noted, out of ${U.plural(cr.length, 'check-in')}.</p><div class="bars">${sym.map(([k, v]) => bar(k, v / cr.length * 100, v)).join('')}</div></section>` : ''}
     ${ir.length ? `<section class="sec"><h2>Shots</h2><p class="sm">${U.plural(ir.length, 'shot')} logged${n ? `, ${ok === n ? 'every one' : `${ok} of ${n}`} on schedule` : ''}.</p>${sites.length ? `<div class="bars" style="margin-top:8px">${sites.map(([k, v]) => bar(siteName(k).replace(/^./, c => c.toUpperCase()), v / sites[0][1] * 100, v)).join('')}</div>` : ''}</section>` : ''}
-    ${adh.length ? `<section class="sec"><h2>Pills taken</h2><p class="hint" style="margin:0 0 8px">Last 30 days, or since you started each one.</p><div class="bars">${adh.map(([m, a]) => bar(m.name, a.pct, a.pct + '%')).join('')}</div><button class="lnk" data-a="pillday">Tick pills for a past day</button></section>` : ''}
+    ${adh.length ? `<section class="sec"><h2>Pills taken</h2><p class="hint" style="margin:0 0 8px">Last 30 days, or since you started each one.${away ? ` ${U.plural(away, 'day')} with nothing logged ${away === 1 ? 'is' : 'are'} left out.` : ''}</p><div class="bars">${adh.map(([m, a]) => bar(m.name, a.pct, a.pct + '%')).join('')}</div><button class="lnk" data-a="pillday">Tick pills for a past day</button></section>` : ''}
   </div>`;
 }

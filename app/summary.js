@@ -39,7 +39,7 @@ function buildSummary(k) {
     const re = {}; inj.forEach(r => (r.reactions || []).forEach(x => re[x] = (re[x] || 0) + 1));
     secs.push({ h: 'Injections', rows: [['Logged', `${inj.length}, latest ${Y(inj.at(-1).date)}`], ['On schedule', n ? `${ok} of ${n} intervals` : 'One so far'], ['Sites', [...new Set(inj.map(r => siteName(r.site)).filter(Boolean))].join(', ') || 'Not noted'], ['Average pain', pain != null ? `${U.r1(pain)} of 5` : 'Not noted'], ['Reactions', Object.entries(re).map(([k, v]) => v > 1 ? `${k} (${v} times)` : k).join(', ') || 'None noted']] });
   }
-  const pills = pillMeds().filter(m => m.slots.length).map(m => { const a = adherence(m, from, t); return a && [m.name, `${a.got} of ${a.due} doses logged (${a.pct}%)`]; }).filter(Boolean);
+  const pills = pillMeds().filter(m => m.slots.length).map(m => { const a = adherence(m, from, t); return a && [m.name, [a.due && `${a.got} of ${a.due} doses ticked (${a.pct}%)`, a.off && `${U.plural(a.off, 'day')} with nothing logged${a.due ? ', left out' : ''}`].filter(Boolean).join('. ')]; }).filter(Boolean);
   if (pills.length) secs.push({ h: 'Pills', rows: pills });
   // labs: every result in the period, plus the last one before it for comparison
   const labs = L('lab').filter(r => r.date <= t).reverse();

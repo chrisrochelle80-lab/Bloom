@@ -209,14 +209,24 @@ export function reschedule(m, from) {
   const same = last && last.n === plan.n && !!last.off === plan.off && String(last.days || '') === String(plan.days || '');
   return same ? old : [...old, { from, ...plan }];
 }
-// Scheduled doses taken between two dates. Doses still to come today don't count as missed.
-export function adherence(m, from, to) {
-  const t = U.today(), logs = L('pill').filter(r => r.medId === m.id && r.date >= from && r.date <= to);
-  let due = 0;
-  for (let d = from; d <= to && d < t; d = U.add(d, 1)) due += planOn(m, d);
-  if (to >= t) due += Math.min(planOn(m, t), logs.filter(r => r.date === t).length);
-  return due ? { got: Math.min(due, logs.length), due, pct: Math.round(Math.min(due, logs.length) / due * 100) } : null;
+// Days with something written down by hand. On any other day, an unticked pill says nothing about whether it was taken.
+const BY_HAND = ['pill', 'checkin', 'injection', 'weekly', 'light'];
+function daysLogged() {
+  const any = L('pill'); // also clears what's kept if something has changed
+  if (!kept.has('#days')) kept.set('#days', new Set([...any, ...BY_HAND.slice(1).flatMap(t => L(t))].map(r => r.date)));
+  return kept.get('#days');
 }
+// Scheduled doses taken between two dates. Doses still to come today don't count as missed, and days with nothing
+// logged at all are counted apart, in off. pct is null when there's nothing to go by.
+export function adherence(m, from, to) {
+  const t = U.today(), logs = L('pill').filter(r => r.medId === m.id && r.date >= from && r.date <= to), on = daysLogged();
+  let due = 0, off = 0;
+  for (let d = from; d <= to && d < t; d = U.add(d, 1)) { const n = planOn(m, d); if (on.has(d)) due += n; else if (n) off++; }
+  if (to >= t) due += Math.min(planOn(m, t), logs.filter(r => r.date === t).length);
+  const got = Math.min(due, logs.length);
+  return due || off ? { got, due, off, pct: due ? Math.round(got / due * 100) : null } : null;
+}
+export const offDays = n => `${U.plural(n, 'day')} not logged`;
 export const pillDaysLeft = m => {
   const perDay = (weekly(m) ? m.days.length / 7 : (m.slots.length || 1)) * (m.perDose || 1);
   return m.stock == null ? null : Math.floor(m.stock / perDay);

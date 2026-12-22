@@ -3,7 +3,7 @@ import { DB } from './db.js';
 import * as U from './util.js';
 import { S, DEF, HAIR, find, med, hooks, afterQ, toast, saveSet, saveFailed, commit, put, startMoves, drafts, draftKey, sheet, initSheet, closeSheet } from './core.js';
 import { vToday, vJournal, journalList, vPhotos, vCompare, vTrends } from './views.js';
-import { vMore, vMeds, vLabs, vAppts, vMilestones, vReminders, vSettings, vSetup, labDefsForm, custForm, eraseForm, pinForm, icsFile, importForm, vHealth, healthPaste, runShortcut, pagesForm } from './pages.js';
+import { vMore, vMeds, vLabs, vAppts, vMilestones, vSettings, vSetup, labDefsForm, eraseForm, pinForm, importForm, vHealth, healthPaste, runShortcut, pagesForm } from './pages.js';
 import { injForm, checkinForm, weeklyForm, labForm, apptForm, questionForm, firstForm, letterForm, letterView, tapMood, medForm, refillForm, vialForm, supplyForm, shootForm, photoView, quickAdd, togglePill, prnPill, pillDay, startFix, reopen, FORMS } from './forms.js';
 import { vSummary, sharePdf } from './summary.js';
 import { vRecap } from './recap.js';
@@ -13,6 +13,8 @@ import { vChanges } from './changes.js';
 import { vVoice, voiceForm, playVoice } from './voice.js';
 import { vRegrow, lightForm, lightSetForm, tickLight } from './regrow.js';
 import { vPapers, vPeople, paperSteps, paperForm, paperDone, personForm, told } from './papers.js';
+import { custForm } from './track.js';
+import { vReminders, icsFile, calendarLeave, calendarGone } from './remind.js';
 import { backup, restore } from './backup.js';
 import { initLock, lock, whenUnlocked } from './lock.js';
 import { migrate } from './migrate.js';
@@ -22,6 +24,7 @@ const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCom
 const PARENT = { compare: 'photos', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more', recap: 'more', goals: 'more', signs: 'more', changes: 'more', voice: 'more', hair: 'more', regrow: 'more', sizes: 'more', papers: 'more', people: 'more' };
 const view = $('#view');
 
+const theDay = () => U.today() + (U.lateNight() ? ' late' : '');
 let shownDay = '', shownPage = '', tapped = '';
 // VoiceOver and keyboards lose their place when a page is redrawn, so find the same button again after.
 const SPOTS = '[data-a], a[href], input, select, textarea, summary';
@@ -32,7 +35,7 @@ const toTop = () => { const h = $('h1', view); if (h) { h.tabIndex = -1; h.focus
 addEventListener('pointerdown', () => document.documentElement.classList.add('touch'), true);
 addEventListener('keydown', () => document.documentElement.classList.remove('touch'), true);
 function render() {
-  shownDay = U.today();
+  shownDay = theDay();
   let r = location.hash.slice(1) || 'today';
   if (!S.set.setup) r = 'setup';
   else if (!VIEWS[r] || r === 'setup') r = 'today';
@@ -56,7 +59,7 @@ addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if 
 // A new day: Bloom often stays open in the background overnight. Redraw so the day count and pills
 // are right, but never under a form that's being filled in.
 const typing = () => $('#sheet').open || (document.activeElement?.matches?.('#view input:not([type=checkbox]), #view textarea'));
-const newDay = () => { if (S.set?.setup && shownDay && shownDay !== U.today() && !typing()) render(); };
+const newDay = () => { if (S.set?.setup && shownDay && shownDay !== theDay() && !typing()) render(); };
 addEventListener('pageshow', newDay);
 addEventListener('focus', newDay);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) newDay(); });
@@ -73,6 +76,7 @@ const ACT = {
   pmore: () => { S.ui.plim = (S.ui.plim || 24) + 24; render(); },
   jclear: () => { S.ui.jq = ''; render(); $('#jq')?.focus(); },
   startfix: startFix,
+  startday: () => { U.startDay(); render(); },
   draft: d => { const x = drafts().find(y => draftKey(y) === d.k); if (x) reopen(x); },
   mood: d => { S.ui.ticked = 'mood'; return tapMood(d.k, +d.v); },
   checkin: () => checkinForm(),
@@ -134,7 +138,7 @@ const ACT = {
   qdone: async d => { const q = find(d.id); await put({ ...q, done: true }); render(); toast('Marked as asked', 'Undo', async () => { await put({ ...q, done: false }); render(); }); },
   pdf: () => sharePdf(),
   copysum: async () => { try { await navigator.clipboard.writeText(S.ui.sumText); toast('Copied. Paste it into a message or your patient portal.', null, null, 3000); } catch { toast("Couldn't copy"); } },
-  icsfile: icsFile,
+  icsfile: icsFile, calleave: () => calendarLeave(), calgone: () => calendarGone(),
   hrun: runShortcut,
   hpaste: () => healthPaste(),
   cust: d => custForm(d.f),
@@ -251,7 +255,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) text
 async function boot() {
   textSize();
   initLock();
-  initSheet(() => { if ($('#sheet').open) return; if ((S.ui.update || shownDay !== U.today() || drafts().length || $('[data-a=draft]', view))) render(); if (tapped && !goTo(tapped)) toTop(); });
+  initSheet(() => { if ($('#sheet').open) return; if ((S.ui.update || shownDay !== theDay() || drafts().length || $('[data-a=draft]', view))) render(); if (tapped && !goTo(tapped)) toTop(); });
   let recs;
   try { recs = await DB.all('records'); }
   catch (e) {

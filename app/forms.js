@@ -49,15 +49,16 @@ export function injForm(rec, medId) {
   const meds = injMeds();
   const m = med(rec?.medId || medId) || meds[0];
   if (!m) { toast('Add your injection medication first'); location.hash = '#meds'; return; }
-  const suggest = suggestSite(m);
-  rec = rec ? { ...rec } : { type: 'injection', date: today(), time: U.nowTime(), medId: m.id, doseMg: doseOn(m).dose, site: suggest, vialId: activeVial(m)?.id || '', pain: null, reactions: [], notes: '' };
+  const suggest = suggestSite(m), late = isNew && U.lateNight(); // past midnight, it's down as the night before
+  rec = rec ? { ...rec } : { type: 'injection', date: today(), time: late ? '23:59' : U.nowTime(), medId: m.id, doseMg: doseOn(m).dose, site: suggest, vialId: activeVial(m)?.id || '', pain: null, reactions: [], notes: '' };
   const vs = L('vial').filter(v => v.medId === m.id && (!v.done || v.id === rec.vialId));
   const sites = [...new Set([...(m.sites?.length ? m.sites : ALL_SITES), rec.site].filter(Boolean))];
   const lastUse = {};
   for (const r of L('injection')) if (r.medId === m.id && !(r.site in lastUse) && r.id !== rec.id) lastUse[r.site] = r.date;
   const body = `
     ${meds.length > 1 ? F.sel('med', 'Medication', meds.map(x => [x.id, x.name]), m.id) : ''}
-    <div class="grid2">${F.date('date', 'Date', rec.date, `required max="${today()}"`)}${F.time('time', 'Time', rec.time)}</div>
+    <div class="grid2">${F.date('date', 'Date', rec.date, `required max="${U.calendarDay()}"`)}${F.time('time', 'Time', rec.time)}</div>
+    ${late ? `<p class="hint">It's past midnight, so this goes down as last night. Change the date if you'd rather.</p>` : ''}
     <div class="grid2">${F.num('dose', 'Dose (mg)', rec.doseMg, 'required min="0" id="fdose"')}<label class="f"><span>Draw</span><input id="fvol" readonly tabindex="-1" value=""></label></div>
     <p class="hint" id="fcalc" aria-live="polite"></p><p class="note warn sm" id="fwarn" role="status" hidden></p>
     <fieldset><legend>Injection site</legend><div class="chips">${sites.map(s => F.chip('site', s, s === rec.site, 'radio', cap(siteName(s)))).join('')}</div>
@@ -101,7 +102,7 @@ export function injForm(rec, medId) {
         if (v && isNew && ml > v.remainMl + 1e-6) w.push(`Only ${v.remainMl} mL is left in this vial.`);
         $('#fwarn', f).innerHTML = w.map(esc).join('<br>'); $('#fwarn', f).hidden = !w.length;
       };
-      f.dose.addEventListener('input', upd); f.date.addEventListener('change', upd); f.vial?.addEventListener('change', upd); upd();
+      f.dose.addEventListener('input', upd); f.date.addEventListener('change', () => { if (late) f.time.value = f.date.value === today() ? '23:59' : U.nowTime(); upd(); }); f.vial?.addEventListener('change', upd); upd();
       // Another medication has its own dose, sites and vials, so start the form again for it.
       f.med?.addEventListener('change', () => { if (isNew) injForm(null, f.med.value); else upd(); });
       return upd;

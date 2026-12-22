@@ -7,12 +7,13 @@ import { DATA_VERSION } from './migrate.js';
 import { flower } from './views.js';
 import {
   S, L, F, ICON, shown, item, cap, find, med, injMeds, pillMeds, vol, doseOn, nextChange, regimens, nextDue, dosesLeft, pillDaysLeft, vials, expired, onSchedule, adherence, reschedule, milestones, top, after, sheet, toast,
-  commit, saveSet, saveFailed, rerender, DEF, INJ_NAMES, FREQ, SLOTS, WD, weekly, freqText, nextDueDay, LEVELS, wu, lu, shareOrDownload, sinceShot, clearDraft, monthMarks, arrivals, arrived, unread
+  commit, saveSet, saveFailed, rerender, INJ_NAMES, FREQ, SLOTS, weekly, freqText, sinceShot, clearDraft, monthMarks, arrivals, arrived, unread
 } from './core.js';
 import { labsDue, labNext, hairNext } from './care.js';
 import { lightWeek } from './regrow.js';
 import { changesStatus } from './changes.js';
 import { paperStatus, peopleStatus } from './papers.js';
+import { labKey, retire } from './track.js';
 const { $, $$, esc } = U;
 
 const GROUPS = [
@@ -128,9 +129,9 @@ export function labDefsForm() {
     const out = [];
     for (let i = 0; i <= defs.length; i++) {
       const l = (fd.get('l' + i) || '').trim(); if (!l) continue;
-      out.push({ k: fd.get('k' + i) || 'x' + U.uid(), l, u: (fd.get('u' + i) || '').trim(), lo: U.num(fd.get('lo' + i)), hi: U.num(fd.get('hi' + i)) });
+      out.push({ k: fd.get('k' + i) || labKey(l) || 'x' + U.uid(), l, u: (fd.get('u' + i) || '').trim(), lo: U.num(fd.get('lo' + i)), hi: U.num(fd.get('hi' + i)) });
     }
-    await saveSet(d => { d.labs = out; }); rerender(); toast('Saved');
+    await saveSet(d => { retire(d, 'labs', out); d.labs = out; }); rerender(); toast('Saved');
   });
 }
 
@@ -178,70 +179,6 @@ export function vMilestones() {
     </div>`;
 }
 
-// ---------- reminders ----------
-const icsText = s => String(s).replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/\r?\n/g, '\\n');
-// Calendar lines may be at most 75 bytes; longer ones continue on the next line after a space.
-function fold(l) {
-  const out = []; let cur = '', n = 0;
-  for (const ch of l) { const b = new TextEncoder().encode(ch).length; if (n + b > 73) { out.push(cur); cur = ' '; n = 1; } cur += ch; n += b; }
-  return [...out, cur].join('\r\n');
-}
-export function ics() {
-  const s = S.set, r = s.remind, lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Bloom//EN', 'CALSCALE:GREGORIAN'];
-  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-  const ev = (uid, date, time, rule, title, desc) => {
-    const dt = date.replace(/-/g, '') + 'T' + time.replace(':', '') + '00';
-    lines.push('BEGIN:VEVENT', `UID:${uid}@bloom`, `DTSTAMP:${stamp}`, `DTSTART:${dt}`, 'DURATION:PT10M', `RRULE:${rule}`, `SUMMARY:${icsText(title)}`, `DESCRIPTION:${icsText(desc)}`,
-      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(title)}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
-  };
-  if (r.check) ev('checkin', U.today(), r.checkAt || '21:00', 'FREQ=DAILY', r.discreet ? 'Bloom' : 'Daily check-in', 'One tap in Bloom.');
-  for (const m of injMeds()) {
-    const { dose, interval } = doseOn(m);
-    let d = nextDue(m); if (d < U.today()) d = U.today();
-    ev('inj-' + m.id, d, r.inj || '19:00', `FREQ=DAILY;INTERVAL=${interval}`, r.discreet ? 'Bloom' : `Injection day, ${dose} mg`, 'Open Bloom to log it.');
-  }
-  const BYDAY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
-  if (r.pills) for (const m of pillMeds()) m.slots.forEach(sl => ev(`pill-${m.id}-${sl}`.replace(/\s/g, ''), nextDueDay(m), r[sl] || '09:00', weekly(m) ? `FREQ=WEEKLY;BYDAY=${m.days.map(d => BYDAY[d]).join(',')}` : 'FREQ=DAILY', r.discreet ? 'Bloom' : `${m.name} (${sl.toLowerCase()})`, 'Tap the pill in Bloom once taken.'));
-  if (r.light && s.regrow) ev('light', nextDueDay(s.regrow), r.lightAt || '20:00', `FREQ=WEEKLY;BYDAY=${s.regrow.days.map(d => BYDAY[d]).join(',')}`, r.discreet ? 'Bloom' : 'Red light therapy', 'Tick it in Bloom once it\'s done.');
-  lines.push('END:VCALENDAR');
-  return lines.map(fold).join('\r\n') + '\r\n';
-}
-export function vReminders() {
-  const s = S.set, r = s.remind;
-  const slots = [...new Set(pillMeds().flatMap(m => m.slots))];
-  after(() => {
-    const f = $('#remf'); if (!f) return;
-    const link = () => { $('#icslink').href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics()); };
-    f.addEventListener('submit', e => e.preventDefault());
-    f.addEventListener('change', async () => {
-      try {
-        await saveSet(d => { d.remind.inj = f.inj.value; slots.forEach(sl => d.remind[sl] = f['t_' + sl].value); d.remind.pills = f.pills.checked; d.remind.discreet = f.discreet.checked; d.remind.check = f.check.checked; d.remind.checkAt = f.checkAt.value; if (f.light) { d.remind.light = f.light.checked; d.remind.lightAt = f.lightAt.value; } });
-        link();
-      } catch (e) { saveFailed(e); }
-    });
-    link();
-    $('#icslink').onclick = () => { saveSet(d => { d.remind.made = U.today(); }).catch(console.error); };
-  });
-  const box = (n, l) => `<label class="row"><input type="checkbox" class="cb" name="${n}" ${r[n] ? 'checked' : ''}> ${l}</label>`;
-  return `${top('Reminders', 'more')}
-    <div class="wrap stack" style="margin-top:8px">
-      <p>Bloom puts repeating reminders in your iPhone Calendar. They alert you even when Bloom is closed.</p>
-      <form id="remf" class="stack">
-        ${F.time('inj', 'Time on shot days', r.inj)}
-        ${box('pills', 'Also remind me about pills')}
-        <div class="grid2">${slots.map(sl => F.time('t_' + sl, `${sl} pills`, r[sl] || '09:00')).join('')}</div>
-        ${box('check', 'Also remind me to check in')}
-        ${F.time('checkAt', 'Check-in', r.checkAt || '21:00')}
-        ${s.regrow ? `${box('light', 'Also remind me about red light therapy')}${F.time('lightAt', 'Red light therapy', r.lightAt || '20:00')}` : ''}
-        ${box('discreet', 'Private titles (just "Bloom")')}
-      </form>
-      <a id="icslink" class="btn wide" href="#">Add to Calendar</a>
-      <button class="btn soft wide" data-a="icsfile">Share as a file instead</button>
-      <p class="sm mut">Tap Add to Calendar, then "Add All". If your schedule changes, delete the old Bloom events in Calendar and add them again from here.</p>
-    </div>`;
-}
-export const icsFile = async () => { if (await shareOrDownload(new File([ics()], 'bloom-reminders.ics', { type: 'text/calendar' })) !== false) await saveSet(d => { d.remind.made = U.today(); }); };
-
 // ---------- settings ----------
 export function vSettings() {
   const s = S.set;
@@ -268,19 +205,6 @@ export function vSettings() {
     <section class="sec"><button class="btn danger wide" data-a="erase">Erase everything</button><p class="xs mut" id="storeinfo" style="margin-top:14px"></p></section>
     </div>`;
 }
-const CUST = {
-  scales: { t: 'Mood and mind scales', hint: 'One per line: Name | low end | high end', to: a => a.map(x => `${x.l} | ${x.lo} | ${x.hi}`).join('\n'), from: (txt, old) => txt.split('\n').map(l => l.split('|').map(x => x.trim())).filter(p => p[0]).map(([l, lo = '', hi = '']) => { const o = old.find(x => x.l === l); return { k: o?.k || 'c' + U.uid(), l, lo, hi, good: o?.good ?? 0 }; }) },
-  symptoms: { t: 'Symptoms', hint: 'One per line', to: a => a.join('\n'), from: txt => txt.split('\n').map(x => x.trim()).filter(Boolean) },
-  areas: { t: 'Body changes', hint: 'One per line', to: a => a.map(x => x.l).join('\n'), from: (txt, old) => txt.split('\n').map(x => x.trim()).filter(Boolean).map(l => ({ k: old.find(x => x.l === l)?.k || 'c' + U.uid(), l })) },
-  measures: { t: 'Measurements', hint: 'One per line', to: a => a.map(x => x.l).join('\n'), from: (txt, old) => txt.split('\n').map(x => x.trim()).filter(Boolean).map(l => ({ k: old.find(x => x.l === l)?.k || 'c' + U.uid(), l })) }
-};
-export function custForm(key) {
-  const c = CUST[key];
-  sheet(c.t, `<p class="hint">${c.hint}. Past entries keep their data when you rename or remove an item here.</p>${F.area('v', '', c.to(S.set[key]), 'style="min-height:50vh"')}<button type="button" class="lnk" id="cdef">Reset to defaults</button>`, async fd => {
-    const v = c.from(fd.get('v'), S.set[key]); await saveSet(d => { d[key] = v; }); rerender(); toast('Saved');
-  }, { init: f => f.querySelector('#cdef').onclick = () => f.v.value = c.to(DEF()[key]) });
-}
-
 // ---------- erase and import ----------
 export function eraseForm() {
   sheet('Erase everything', `<p>This deletes every entry, photo and setting in Bloom on this phone. It can't be undone. Make a backup first if you might want it back.</p>${F.text('c', 'Type ERASE to confirm', '', 'required autocapitalize="characters"')}`, async fd => {

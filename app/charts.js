@@ -1,6 +1,6 @@
 // SVG line charts. One line colour; anything else is told apart by shape, dashes and labels, so the
 // charts still work for colour-blind eyes. Drag across a chart (or use the arrow keys) to read a day.
-import { esc } from './util.js';
+import { esc, ms, today } from './util.js';
 
 const DAY = 864e5;
 const short = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
@@ -38,7 +38,7 @@ export function lineChart(el, o) {
     g += `<line x1="${L}" x2="${R}" y1="${y}" y2="${y}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="6 5"/>`; words += `<text x="${r ? R : L + 4}" y="${y - 7}" ${r ? 'text-anchor="end"' : ''}>Your goal</text>`;
   }
   if (o.start > x0 + DAY && o.start < x1) g += `<line x1="${X(o.start)}" x2="${X(o.start)}" y1="${T}" y2="${H - B}" stroke="var(--edge)" stroke-dasharray="3 4"/>`, words += `<text x="${X(o.start) + 6}" y="${T + 14}">Day 1</text>`;
-  g += `<text x="${L}" y="${H - 4}">${short(x0)}</text><text x="${W}" y="${H - 4}" text-anchor="end">${x1 >= Date.now() - DAY ? 'Today' : short(x1)}</text>`;
+  g += `<text x="${L}" y="${H - 4}">${short(x0)}</text><text x="${W}" y="${H - 4}" text-anchor="end">${x1 >= ms(today()) ? 'Today' : short(x1)}</text>`;
   if (R - L > 230 * z) g += `<text x="${(L + R) / 2}" y="${H - 4}" text-anchor="middle">${short((x0 + x1) / 2)}</text>`;
   // shots: small petals along the bottom
   const sh = (o.shots || []).filter(t => t >= x0 && t <= x1), sy = H - 16 - 16 * z;

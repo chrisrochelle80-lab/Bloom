@@ -167,6 +167,13 @@ details > summary::-webkit-details-marker { display: none; }
 summary.it { min-height: 58px; }
 details[open] > summary .go { visibility: hidden; }
 
+/* what you track: one row for each item */
+.trk { border-top: 1px solid var(--line); padding: 10px 0 12px; } .trk > * + * { margin-top: 10px; }
+.tl { display: flex; align-items: center; gap: 6px; } .tl .f { flex: 1; min-width: 0; font-weight: 600; }
+.tl button { flex: none; width: 44px; height: 44px; border: 0; border-radius: 13px; background: none; color: var(--mut); display: grid; place-items: center; }
+.tl svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; } .trk:first-child [data-do=up] { visibility: hidden; }
+.note .it:first-of-type { margin-top: 8px; } .note .it { min-height: 0; }
+
 /* 1 to 5 scales: circles that grow */
 .q5 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr); align-items: center; min-height: 62px; border-top: 1px solid var(--line); column-gap: 8px; }
 .q5 legend { float: left; margin: 0; font-size: 1rem; font-weight: 650; line-height: 1.2; width: 100%; }

@@ -3,7 +3,7 @@ import * as U from './util.js';
 import { spark } from './charts.js';
 import { measuresAll, rolling, thenNow, rowText, ONE_OR_TWO } from './views.js';
 import { goalName, goalMetrics, amount, progress, times } from './goals.js';
-import { S, L, LEVELS, POSES, HAIR, item, top, after, monthMarks, recapTitle, arrivals, onSchedule, adherence, pillMeds } from './core.js';
+import { S, L, LEVELS, POSES, HAIR, item, top, after, monthMarks, recapTitle, arrivals, onSchedule, adherence, offDays, pillMeds } from './core.js';
 const { $$, esc } = U;
 
 export function vRecap() {
@@ -50,7 +50,7 @@ export function vRecap() {
   const line = (h, sub, v) => `<div class="it"><span class="grow"><b>${h}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="val"><b>${v}</b></span></div>`;
   const routine = [
     shots.length && line('Shots', n ? (ok === n ? 'Every one on schedule' : `${ok} of ${n} on schedule`) : '', shots.length),
-    ...pillMeds().filter(p => p.slots.length).map(p => [p, adherence(p, m.from, end)]).filter(q => q[1]).map(([p, a]) => line(esc(p.name), `${a.got} of ${U.plural(a.due, 'dose')}`, `${a.pct}%`)),
+    ...pillMeds().filter(p => p.slots.length).map(p => [p, adherence(p, m.from, end)]).filter(q => q[1]).map(([p, a]) => line(esc(p.name), [a.due && `${a.got} of ${U.plural(a.due, 'dose')}`, a.off && offDays(a.off)].filter(Boolean).join(', '), a.due ? `${a.pct}%` : '')),
     hair && line('Hair removal', '', U.plural(hair, 'session')),
     light && line('Red light therapy', '', U.plural(light, 'session')),
     days && line('Check-ins', `Out of ${U.diff(m.from, m.date)} days`, days)

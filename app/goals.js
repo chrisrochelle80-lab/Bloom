@@ -25,18 +25,21 @@ export const goalMetrics = () => { const l = measuresAll(true).filter(canAim); r
 // Proportions need two decimals, everything else one.
 const near = (x, v) => x.ratio ? U.r2(v) : U.r1(v);
 export const amount = (x, v) => `${x.scale ? U.r1(v) : show(x, v)}${x.unit ? ' ' + x.unit : ''}`;
-// Everyday readings use the average of the latest seven; tape measurements use the latest one.
+// Everyday readings use the average of the latest seven; tape measurements use the latest one. A tape slips easily,
+// so a goal is reached once two body checks in a row say so. close means the latest one does and the one before didn't.
 export function progress(g, list = goalMetrics(), to = Infinity) {
   const x = list.find(q => q.k === g.metric), pts = x?.pts.filter(p => p[0] <= to) || [], n = pts.length; if (!n) return { x };
   const av = l => near(x, U.avg(l.map(p => p[1]))), cur = av(pts.slice(x.ends ? -1 : -7)), base = g.base ?? av(pts.slice(0, x.ends ? 1 : Math.min(7, Math.ceil(n / 2)))), aim = near(x, g.target);
-  const enough = pts.at(-1)[0] >= U.ms(g.date) && n >= (!x.ends ? 3 : g.base == null ? 2 : 1), left = Math.abs(aim - cur);
-  return { x, cur, base, left, there: enough && (g.dir < 0 ? cur <= aim : cur >= aim), pct: base === aim ? 0 : Math.max(0, Math.min(1, (cur - base) / (aim - base))) };
+  const last = pts.at(-1)[0], met = v => g.dir < 0 ? v <= aim : v >= aim, got = last >= U.ms(g.date) && met(cur), before = x.ends && pts.filter(p => p[0] < last).at(-1);
+  const there = got && (x.ends ? !!before && met(near(x, before[1])) : n >= 3), left = Math.abs(aim - cur);
+  return { x, cur, base, left, there, close: got && !there, pct: base === aim ? 0 : Math.max(0, Math.min(1, (cur - base) / (aim - base))) };
 }
 export const goalName = (g, x) => g.kind !== 'num' ? g.title : `${x?.l || g.title} ${g.dir < 0 ? 'down' : 'up'} to ${x ? (x.k === 'sleep' ? U.r1(g.target) : amount(x, g.target)) : U.r1(g.target)}`;
 function standing(g, p) {
   if (!p.x) return 'No longer in what you track';
   if (p.cur == null) return p.x.scale ? 'Starts with your first check-in' : p.x.ratio ? 'Starts once both are in one body check' : p.x.ends ? 'Starts with your first measurement' : 'Starts with your first reading';
   if (p.there) return `You're there, at ${amount(p.x, p.cur)}`;
+  if (p.close) return `${amount(p.x, p.cur)} ${p.x.ends ? `now. One more ${p.x.of.replace(/s$/, '')}` : 'so far. A few more'} like it and you're there`;
   return `${amount(p.x, p.cur)} ${p.x.ends ? 'now' : 'lately'}, ${amount(p.x, p.left)} to go`;
 }
 export const monday = d => U.add(d, -((U.pd(d).getDay() + 6) % 7));
@@ -170,7 +173,7 @@ export function goalView(g) {
       : `<p>${got ? `You got there${g.reached ? ` on ${U.fmt(g.reached, { long: 1, year: 1 })}` : ''}.${p.base != null ? ` You started at ${esc(amount(p.x, p.base))} on ${U.fmt(g.date)}.` : ''}` : `${esc(standing(g, p))}.`}</p>${got ? '' : `${bar(p)}<p class="hint">${[p.base != null && `You started at ${esc(amount(p.x, p.base))} on ${U.fmt(g.date)}.`, planned(g) && planned(g) + '.'].filter(Boolean).join(' ')}</p>`}${why}`;
   const btn = (id, l, c = 'lnk') => `<button type="button" class="${c}" id="${id}">${l}</button>`;
   sheet(name, `<div class="goal">${body}</div>${got ? btn('gfirst', 'Keep it as a first', 'btn soft wide') : p.x || habit ? btn('gedit', 'Change it', 'btn soft wide') : ''}
-    <div class="lnks">${got && p.x ? btn('gnext', 'Set the next one') : ''}${p.cur != null ? btn('gtrend', 'See it in Trends') : ''}${g.kind === 'once' ? btn('gundo', 'Not done yet') : got ? '' : btn('gpause', g.paused ? 'Pick it up again' : 'Pause it')}</div>`, null, {
+    <div class="lnks">${got && p.x ? btn('gnext', 'Set the next one') : ''}${p.cur != null ? btn('gtrend', 'See it in Trends') : ''}${g.kind === 'once' ? btn('gundo', 'Not done yet') : g.reached && !p.there ? btn('gundo', 'Keep working on it') : got ? '' : btn('gpause', g.paused ? 'Pick it up again' : 'Pause it')}</div>`, null, {
     big: true, del: deleter(g, 'Goal'), delLabel: 'Delete goal',
     init: f => {
       const on = (id, fn) => { const b = $('#' + id, f); if (b) b.onclick = fn; };
