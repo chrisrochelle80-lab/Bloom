@@ -8,7 +8,10 @@ const short = t => new Date(t).toLocaleDateString(undefined, { month: 'short', d
 const zoom = () => Math.min(1.3, (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16);
 const num = v => Math.abs(v) >= 100 ? String(Math.round(v)) : String(+v.toFixed(1));
 
-// o: { series: [{ pts: [[ms, v]], raw: [[ms, v]], dash, name }], x0, x1, min, max, ticks: [[v, label]], band, goal, shots: [ms], start, step, fmt, unit, label }
+// A chart covers at least this much, so a small change doesn't look like a cliff.
+export const roomy = (lo, hi, span = 0) => { const more = Math.max(0, span - (hi - lo)) / 2; return [lo - more, hi + more]; };
+
+// o: { series: [{ pts: [[ms, v]], raw: [[ms, v]], dash, name }], x0, x1, min, max, ticks: [[v, label]], band, goal, span, shots: [ms], start, step, fmt, unit, label }
 export function lineChart(el, o) {
   const all = o.series.flatMap(s => [...s.pts, ...(s.raw || [])]);
   if (!all.length) { el.innerHTML = `<p class="empty">${esc(o.empty || 'Nothing here yet.')}</p>`; return; }
@@ -17,7 +20,7 @@ export function lineChart(el, o) {
   if (x1 - x0 < 6 * DAY) x0 = x1 - 6 * DAY;
   const ys = all.map(p => p[1]).concat([...(o.band || []), o.goal].filter(v => v != null));
   let y0 = o.min ?? Math.min(...ys), y1 = o.max ?? Math.max(...ys);
-  if (o.min == null) { const pad = Math.max((y1 - y0) * .14, o.pad || 0) || Math.max(1, Math.abs(y1) * .02); y0 -= pad; y1 += pad; }
+  if (o.min == null) { [y0, y1] = roomy(y0, y1, o.span); const pad = (y1 - y0) * .14 || Math.max(1, Math.abs(y1) * .02); y0 -= pad; y1 += pad; }
   const ticks = o.ticks || [0, 1, 2, 3].map(i => { const v = y0 + (y1 - y0) * (i + .35) / 3.7; return [v, f(v)]; });
   const L = o.ticks ? 4 : 8 + Math.max(...ticks.map(t => t[1].length)) * 7.4 * z, R = W - 10;
   const X = t => L + (t - x0) / (x1 - x0) * (R - L), Y = v => T + (y1 - v) / (y1 - y0) * (H - T - B);
@@ -74,10 +77,10 @@ export function lineChart(el, o) {
 }
 
 // A small line with no axes, for the list under the main chart.
-export function spark(el, pts, { x0, x1, step, min, max }) {
+export function spark(el, pts, { x0, x1, step, min, max, span }) {
   const W = el.clientWidth, H = 34; if (!W || !pts.length) return;
   if (pts.length > W) { const k = Math.ceil(pts.length / W); pts = pts.filter((_, i) => (pts.length - 1 - i) % k === 0); } // no finer than the screen
-  let lo = min ?? Math.min(...pts.map(p => p[1])), hi = max ?? Math.max(...pts.map(p => p[1])); if (hi === lo) { lo -= 1; hi += 1; }
+  let lo = min ?? Math.min(...pts.map(p => p[1])), hi = max ?? Math.max(...pts.map(p => p[1])); if (min == null) [lo, hi] = roomy(lo, hi, span); if (hi === lo) { lo -= 1; hi += 1; }
   const X = t => 3 + (t - x0) / (x1 - x0 || 1) * (W - 8), Y = v => 5 + (hi - v) / (hi - lo) * (H - 10), e = pts.at(-1);
   const d = pts.map((p, i) => i ? (step ? `H${X(p[0]).toFixed(1)}V${Y(p[1]).toFixed(1)}` : `L${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`) : `M${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
   el.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true"><path d="${d}" fill="none" stroke="var(--act)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(e[0])}" cy="${Y(e[1])}" r="3.6" fill="var(--act)"/></svg>`;

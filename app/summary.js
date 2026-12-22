@@ -3,6 +3,7 @@ import * as U from './util.js';
 import { S, L, F, med, injMeds, pillMeds, vol, doseOn, nextChange, onSchedule, adherence, top, freqText, siteName, LEVELS, wu, lu, sinceShot, shareOrDownload } from './core.js';
 import { measuresAll, rolling } from './views.js';
 import { makePdf, wrap, width } from './pdf.js';
+import { roomy } from './charts.js';
 const { esc } = U;
 
 // Periods the summary can cover. "start" also reaches back for the baseline taken before day 1.
@@ -127,7 +128,7 @@ export function summaryPdf({ secs, k } = S.ui.sum) {
     charts.forEach((m, i) => {
       if (i % 2 === 0) { if (i) y += ch + 46; room(ch + 46); }
       const x = M + (i % 2) * (cw + gap), t = y + 34, pts = m.smooth ? rolling(m.pts) : m.pts, all = [...pts, ...(m.two || [])].map(p => p[1]);
-      let lo = m.scale ? 1 : Math.min(...all), hi = m.scale ? 5 : Math.max(...all); if (hi === lo) { lo -= 1; hi += 1; }
+      let lo = m.scale ? 1 : Math.min(...all), hi = m.scale ? 5 : Math.max(...all); if (!m.scale) [lo, hi] = roomy(lo, hi, m.span); if (hi === lo) { lo -= 1; hi += 1; }
       const x0 = pts[0][0], x1 = Math.max(pts.at(-1)[0], x0 + 864e5), lab = m.scale ? [m.scale.lo || '1', m.scale.hi || '5'] : [lo, hi].map(v => String(m.round ? Math.round(v) : U.r1(v))), lw = Math.max(...lab.map(q => width(q, 8))) + 8;
       const X = v => x + lw + (v - x0) / (x1 - x0) * (cw - lw - 4), Y = v => t + (hi - v) / (hi - lo) * ch, day = v => U.fmt(U.ymd(new Date(v)));
       d.text(x, y + 18, `${m.l}${m.two ? ', top and bottom number' : m.unit ? ` (${m.unit})` : ''}`, { bold: true });

@@ -227,15 +227,20 @@ export function checkinForm(rec) {
 // ---------- weekly body check ----------
 // Measuring the same place each time matters more than which place.
 const WHERE = { bust: 'fullest part', underbust: 'just below, snug', waist: 'narrowest part', belly: 'at your belly button', hips: 'widest part', thigh: 'widest part', arm: 'halfway, relaxed', shoulders: 'widest part' };
+const both = (a, b) => { const l = [a, b].map(U.num).filter(v => v != null); return l.length ? U.r2(U.avg(l)) : null; };
 export function weeklyForm(rec) {
   const s = S.set, isNew = !rec;
   const prev = L('weekly').find(r => !rec || r.id !== rec.id);
   rec = rec || { type: 'weekly', date: U.today(), meas: {}, areas: { ...(prev?.areas ? Object.fromEntries(Object.entries(prev.areas).map(([k, v]) => [k, { lvl: v.lvl }])) : {}) } };
   const ms = [{ k: 'weight', l: `Weight (${wu()})` }, ...s.measures.map(m => ({ ...m, l: `${esc(m.l)} (${lu()})${WHERE[m.k] ? `<small>${WHERE[m.k]}</small>` : ''}` }))];
+  // The belly is measured twice and averaged, since the tape rarely lands in exactly the same place.
+  const was = m => prev?.meas?.[m.k] != null ? `placeholder="${U.r1(prev.meas[m.k])}"` : '';
+  const field = m => m.k !== 'belly' ? F.num('m_' + m.k, m.l, rec.meas?.[m.k], was(m))
+    : `<div class="twice"><div class="grid2">${F.num('m_belly', m.l, rec.meas?.belly, was(m))}${F.num('belly2', `${esc(m.l.split(' (')[0])} again (${lu()})<small>tape off, then back on</small>`, '')}</div><p class="hint" id="avg" aria-live="polite"></p></div>`;
   const body = `
     ${F.date('date', 'Date', rec.date, `required max="${today()}"`)}
     <div class="formsec"><h3>Measurements</h3><p class="hint">Same time of day each week, tape level and snug but not tight.${prev ? ` Last time (${U.fmt(prev.date)}) in grey.` : ''}</p>
-      <div class="grid2">${ms.map(m => F.num('m_' + m.k, m.l, rec.meas?.[m.k], prev?.meas?.[m.k] != null ? `placeholder="${U.r1(prev.meas[m.k])}"` : '')).join('')}</div></div>
+      <div class="grid2">${ms.map(field).join('')}</div></div>
     <div class="formsec"><h3>Changes you've noticed so far</h3><p class="hint">Compared with before you started. ${prev && isNew ? 'Carried over from last week, so adjust what has moved.' : ''}</p>
       ${s.areas.map(a => `<div class="area">${F.scale('a_' + a.k, a.l, rec.areas?.[a.k]?.lvl, '', '', LEVELS.map((l, i) => [i, l]))}
         <input name="n_${a.k}" class="f" style="margin-top:10px" aria-label="Note about ${esc(a.l.toLowerCase())}" placeholder="Note (optional)" value="${esc(rec.areas?.[a.k]?.note || '')}"></div>`).join('')}</div>
@@ -243,12 +248,22 @@ export function weeklyForm(rec) {
   sheet('Weekly body check', body, async fd => {
     const nr = {
       ...rec, date: fd.get('date'),
-      meas: Object.fromEntries(ms.map(m => [m.k, U.num(fd.get('m_' + m.k))]).filter(([, v]) => v != null)),
+      meas: Object.fromEntries(ms.map(m => [m.k, m.k === 'belly' ? both(fd.get('m_belly'), fd.get('belly2')) : U.num(fd.get('m_' + m.k))]).filter(([, v]) => v != null)),
       areas: Object.fromEntries(s.areas.map(a => [a.k, { lvl: U.num(fd.get('a_' + a.k)), note: (fd.get('n_' + a.k) || '').trim() }]).filter(([, v]) => v.lvl != null || v.note)),
       note: fd.get('note').trim()
     };
     await put(nr); rerender(); toast('Body check saved');
-  }, { draft: { type: 'weekly', id: rec.id }, del: isNew ? null : deleter(rec, 'Body check') });
+  }, {
+    draft: { type: 'weekly', id: rec.id }, del: isNew ? null : deleter(rec, 'Body check'),
+    init: f => {
+      if (!f.belly2) return;
+      const far = lu() === 'cm' ? 1 : .5, upd = () => {
+        const a = U.num(f.m_belly.value), b = U.num(f.belly2.value), gap = a != null && b != null && U.r2(Math.abs(a - b));
+        $('#avg', f).textContent = gap === false ? 'Measure twice and Bloom averages the two.' : gap > far ? `Those are ${gap} ${lu()} apart. Measure once more and keep the two that are closest.` : `Bloom saves the average, ${both(a, b)} ${lu()}.`;
+      };
+      f.addEventListener('input', upd); upd(); return upd;
+    }
+  });
 }
 
 // ---------- labs ----------

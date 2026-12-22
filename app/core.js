@@ -60,10 +60,10 @@ export const ICON = {
   size: svg('<path d="M3.5 11.5v-8h8l9 9-8 8z"/><circle cx="8" cy="8" r="1.4"/>'),
   photo: svg('<rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M9 6l1.5-2h3L15 6"/>')
 };
-// One row in a list. go: words on the right; tick: true or false for a check circle.
+// One row in a list. go: words on the right; tick: true or false for a check circle; still: nothing to tap.
 export function item(title, sub, o = {}) {
-  const tag = o.href ? 'a' : 'button', on = o.tick === true;
-  return `<${tag} class="it ${on ? 'done' : ''} ${o.cls || ''}" ${o.href ? `href="${o.href}"` : `type="button" ${o.a ? `data-a="${o.a}"` : ''}`} ${o.data || ''} ${o.tick != null && o.pressed !== false ? `aria-pressed="${on}"` : ''}>${o.pre || ''}<span class="grow"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${o.go ? `<span class="go">${o.go}</span>` : ''}${o.tick != null ? `<span class="ck">${ICON.tick}</span>` : ''}</${tag}>`;
+  const tag = o.still ? 'div' : o.href ? 'a' : 'button', on = o.tick === true;
+  return `<${tag} class="it ${on ? 'done' : ''} ${o.cls || ''}" ${o.still ? '' : o.href ? `href="${o.href}"` : `type="button" ${o.a ? `data-a="${o.a}"` : ''}`} ${o.data || ''} ${o.tick != null && o.pressed !== false ? `aria-pressed="${on}"` : ''}>${o.pre || ''}<span class="grow"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${o.go ? `<span class="go">${o.go}</span>` : ''}${o.tick != null ? `<span class="ck">${ICON.tick}</span>` : ''}</${tag}>`;
 }
 
 export const DEF = () => ({

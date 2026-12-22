@@ -1,6 +1,6 @@
 // Looking after yourself: when to get help, when labs are due, hair removal, and sizes.
 import * as U from './util.js';
-import { S, L, F, TALK, shown, item, top, after, lu, cap, siteName, injMeds, pillMeds, lastInj, doseOn, freqText, put, saveSet, sheet, toast, rerender } from './core.js';
+import { S, L, F, TALK, shown, item, top, after, lu, cap, siteName, injMeds, pillMeds, lastInj, nextDue, doseOn, freqText, put, saveSet, sheet, toast, rerender } from './core.js';
 import { deleter, apptForm } from './forms.js';
 const { $, $$, esc } = U;
 
@@ -35,6 +35,24 @@ export function vSigns() {
     <p class="xs mut" style="margin-top:24px">This isn't a full list, and it isn't medical advice. If something feels wrong, get help. You don't need to be sure.</p></div>`;
 }
 
+// ---------- a long low stretch ----------
+// About two weeks of mostly low moods is when health guidance (NIMH) says to talk to someone. It takes at least five
+// check-ins over ten days or more, with mood at 1 or 2 on most of them and on most of the latest three.
+export function lowStretch(t = U.today()) {
+  if (!S.set.scales.some(x => x.k === 'mood') || (S.set.lowSeen && U.diff(S.set.lowSeen, t) < 14)) return false;
+  const l = L('checkin').filter(r => r.scales?.mood != null && r.date <= t && U.diff(r.date, t) < 14), low = x => x.filter(r => r.scales.mood <= 2).length;
+  return l.length >= 5 && U.diff(l.at(-1).date, l[0].date) >= 10 && U.diff(l[0].date, t) <= 3 && low(l) >= .6 * l.length && low(l.slice(0, 3)) >= 2;
+}
+export function lowNote() {
+  if (!lowStretch()) return '';
+  const n = U.diff(S.set.startDate, U.today());
+  return `<section class="sec hard" aria-labelledby="lowh"><h2 id="lowh">It's been a hard stretch</h2>
+    <p>Your mood has been low on most of your check-ins for about two weeks. That's worth a call to your provider now, without waiting for your next visit. It's something they can help with.${n >= 0 && n <= 92 ? ' Some people dip in the first few months, and it still counts.' : ''}</p>
+    ${item(`Call ${TALK.name}`, `Answered by trans people, ${TALK.when}`, { href: `tel:${TALK.tel}`, go: 'Call' })}${item('Call or text 988', 'Any time, day or night, in the US', { href: 'tel:988', go: 'Call' })}
+    <div class="lnks"><a class="lnk out" href="#signs">When to get help</a><button type="button" class="lnk" data-a="lowok">Hide for two weeks</button></div></section>`;
+}
+export const lowOk = async () => { await saveSet(d => { d.lowSeen = U.today(); }); rerender(); toast('Hidden. The numbers are always under More, in When to get help.', null, null, 4500); };
+
 // ---------- labs due ----------
 // Every 3 months in the first year and every 6 after that, unless you've picked something else. 0 turns it off.
 export function labsDue(t = U.today()) {
@@ -46,26 +64,39 @@ export function labsDue(t = U.today()) {
     waiting: draws.find(a => a.date < t && a.date > last && U.diff(a.date, t) <= 30) // drawn, but no results yet
   };
 }
+// The day midway between shots closest to a date, when levels are in the middle too. A working day where there is one,
+// since many labs close at weekends and on big holidays. Only with one kind of shot, at least four days apart.
+export function labDay(near, t = U.today()) {
+  const ms = injMeds(), m = ms[0], every = m && doseOn(m).interval; if (ms.length !== 1 || every < 4) return null;
+  const from = near > t ? near : t, last = lastInj(m.id)?.date, due = nextDue(m) < t ? t : nextDue(m), days = [];
+  for (let shot = last || due, next = last ? due : U.add(due, every); shot <= U.add(from, every); shot = next, next = U.add(next, every))
+    for (let off = 2; off <= every - 2; off++) {
+      const d = U.add(shot, off), mid = Math.abs(off - every / 2), shut = !(U.pd(d).getDay() % 6) || /-(01-01|07-04|12-25)$/.test(d);
+      if (d >= t && d < next && mid <= 1.5) days.push([Math.abs(U.diff(d, from)) + 3 * mid + (shut ? 20 : 0), d]);
+    }
+  return days.sort((a, b) => a[0] - b[0])[0]?.[1] || null;
+}
 export function labRows() {
   const t = U.today(), d = labsDue(); if (!d) return [];
   if (d.waiting) return [item('Add your lab results', `From ${U.fmt(d.waiting.date, { wd: 1 })}`, { a: 'labadd', data: `data-d="${d.waiting.date}"`, go: 'Add' })];
   if (d.booked || U.diff(t, d.date) > 14) return [];
-  return [item('Labs due', d.date < t ? `Since ${U.fmt(d.date)}` : d.date === t ? 'Today' : `Around ${U.fmt(d.date)}`, { a: 'labbook', go: 'Book' })];
+  const mid = labDay(d.date);
+  return [item('Labs due', `${d.date < t ? `Since ${U.fmt(d.date)}` : d.date === t ? 'Today' : `Around ${U.fmt(d.date)}`}${mid ? `. ${mid === t ? 'Today' : U.fmt(mid, { wd: 1 })} is about midway between shots` : ''}`, { a: 'labbook', go: 'Book' })];
 }
 const EVERY = [['', 'Every 3 months, then every 6'], [1, 'Every month'], [2, 'Every 2 months'], [3, 'Every 3 months'], [4, 'Every 4 months'], [6, 'Every 6 months'], [12, 'Once a year'], [0, "Don't remind me"]];
 export function labNext() {
-  const d = labsDue(), t = U.today(), how = EVERY.find(e => String(e[0]) === String(S.set.labEvery ?? ''))?.[1] || '';
+  const d = labsDue(), t = U.today(), mid = d && !d.booked && labDay(d.date), how = EVERY.find(e => String(e[0]) === String(S.set.labEvery ?? ''))?.[1] || '';
   const title = !d ? 'No reminder' : d.booked ? `Booked for ${U.fmt(d.booked.date, { wd: 1 })}` : d.date < t ? `Due since ${U.fmt(d.date)}` : `Due around ${U.fmt(d.date, { year: 1 })}`;
-  return `<section class="sec"><h2>Next labs</h2>${item(title, d ? how : '', { a: 'labevery', go: 'Change' })}${d && !d.booked ? '<button class="lnk" data-a="labbook">Book a blood draw</button>' : ''}</section>`;
+  return `<section class="sec"><h2>Next labs</h2>${item(title, d ? how : '', { a: 'labevery', go: 'Change' })}${mid ? `<p class="sm" style="margin-top:8px"><b>${mid === t ? 'Today' : U.fmt(mid, { wd: 1 })}</b> would be a good day. It's about midway between shots, when levels are neither at their highest nor their lowest. Check with your provider first, since some want a different day.</p>` : ''}${d && !d.booked ? '<button class="lnk" data-a="labbook">Book a blood draw</button>' : ''}</section>`;
 }
 export function labEveryForm() {
   sheet('When labs are due', `${F.sel('every', 'Remind me', EVERY, S.set.labEvery ?? '')}
     <p class="hint">Guidelines suggest every 3 months in the first year, then once or twice a year. If your provider gives you a different plan, use theirs.</p>
-    <p class="hint">Ask which day to go, too. Levels are highest a day or two after a shot and lowest right before the next one.</p>`, async fd => {
+    <p class="hint">Ask which day to go, too. Levels are highest a day or two after a shot and lowest right before the next one, so midway is a common choice.</p>`, async fd => {
     const v = U.num(fd.get('every')); await saveSet(d => { if (v == null) delete d.labEvery; else d.labEvery = v; }); rerender(); toast('Saved');
   });
 }
-export const labBook = () => { const d = labsDue(), t = U.today(); apptForm(null, { kind: 'Blood draw', date: d && d.date > t ? d.date : U.add(t, 1) }); };
+export const labBook = () => { const d = labsDue(), t = U.today(); apptForm(null, { kind: 'Blood draw', date: labDay(d?.date || t) || (d && d.date > t ? d.date : U.add(t, 1)) }); };
 
 // ---------- hair removal ----------
 const WHERE = ['Face', 'Neck', 'Chest', 'Stomach', 'Back', 'Underarms', 'Arms', 'Bikini area', 'Legs'];

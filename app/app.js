@@ -8,7 +8,8 @@ import { injForm, checkinForm, weeklyForm, labForm, apptForm, questionForm, firs
 import { vSummary, sharePdf } from './summary.js';
 import { vRecap } from './recap.js';
 import { vGoals, goalNew, goalForm, goalIdea, goalView, tickHabit, finish } from './goals.js';
-import { vSigns, vHair, vSizes, labEveryForm, labBook, hairForm, sizeForm } from './care.js';
+import { vSigns, lowOk, vHair, vSizes, labEveryForm, labBook, hairForm, sizeForm } from './care.js';
+import { vChanges } from './changes.js';
 import { vVoice, voiceForm, playVoice } from './voice.js';
 import { vRegrow, lightForm, lightSetForm, tickLight } from './regrow.js';
 import { vPapers, vPeople, paperSteps, paperForm, paperDone, personForm, told } from './papers.js';
@@ -17,8 +18,8 @@ import { initLock, lock, whenUnlocked } from './lock.js';
 import { migrate } from './migrate.js';
 const { $, $$ } = U;
 
-const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth, recap: vRecap, goals: vGoals, signs: vSigns, voice: vVoice, hair: vHair, regrow: vRegrow, sizes: vSizes, papers: vPapers, people: vPeople };
-const PARENT = { compare: 'photos', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more', recap: 'more', goals: 'more', signs: 'more', voice: 'more', hair: 'more', regrow: 'more', sizes: 'more', papers: 'more', people: 'more' };
+const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth, recap: vRecap, goals: vGoals, signs: vSigns, changes: vChanges, voice: vVoice, hair: vHair, regrow: vRegrow, sizes: vSizes, papers: vPapers, people: vPeople };
+const PARENT = { compare: 'photos', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more', recap: 'more', goals: 'more', signs: 'more', changes: 'more', voice: 'more', hair: 'more', regrow: 'more', sizes: 'more', papers: 'more', people: 'more' };
 const view = $('#view');
 
 let shownDay = '', shownPage = '', tapped = '';
@@ -109,6 +110,7 @@ const ACT = {
   labadd: d => labForm(null, d.d),
   labevery: () => labEveryForm(),
   labbook: () => labBook(),
+  lowok: () => lowOk(),
   voiceadd: () => voiceForm(),
   vplay: d => playVoice(d.id),
   vboth: d => playVoice(d.id, d.b),

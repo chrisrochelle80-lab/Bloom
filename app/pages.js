@@ -11,12 +11,13 @@ import {
 } from './core.js';
 import { labsDue, labNext, hairNext } from './care.js';
 import { lightWeek } from './regrow.js';
+import { changesStatus } from './changes.js';
 import { paperStatus, peopleStatus } from './papers.js';
 const { $, $$, esc } = U;
 
 const GROUPS = [
   ['Your care', [['meds', 'Medications'], ['labs', 'Lab results'], ['appts', 'Appointments and questions'], ['summary', 'Summary for your doctor'], ['signs', 'When to get help']]],
-  ['Your changes', [['goals', 'Goals'], ['milestones', 'Milestones, recaps and letters'], ['voice', 'Voice recordings'], ['hair', 'Hair removal'], ['regrow', 'Hair regrowth'], ['sizes', 'Sizes']]],
+  ['Your changes', [['goals', 'Goals'], ['changes', 'What changes when'], ['milestones', 'Milestones, recaps and letters'], ['voice', 'Voice recordings'], ['hair', 'Hair removal'], ['regrow', 'Hair regrowth'], ['sizes', 'Sizes']]],
   ['Your life', [['papers', 'Name and ID changes'], ['people', 'Who knows']]],
   ['Bloom', [['health', 'Apple Health'], ['reminders', 'Reminders'], ['settings', 'Settings and backup']]]
 ];
@@ -65,7 +66,7 @@ function moreStatus() {
   if (h) out.health = [age(h.date, 2, 7), `Latest reading ${ago(h.date)}`];
   const gs = L('goal').filter(g => !g.reached && !g.paused).length;
   if (gs) out.goals = ['', `${gs} in progress`];
-  out.signs = ['', 'Warning signs, and who to call']; out.papers = ['', paperStatus()]; out.people = ['', peopleStatus()]; out.sizes = ['', 'Bra size, clothes and shoes'];
+  out.signs = ['', 'Warning signs, and who to call']; out.changes = ['', changesStatus()]; out.papers = ['', paperStatus()]; out.people = ['', peopleStatus()]; out.sizes = ['', 'Bra size, clothes and shoes'];
   const v = L('voice')[0], hr = hairNext().find(x => U.diff(x.date, t) <= 28), hl = L('hair')[0];
   if (v) out.voice = ['', `Last one ${ago(v.date)}`];
   if (hl) out.hair = ['', hr ? `Next around ${U.fmt(hr.date)}` : `Last session ${ago(hl.date)}`];
@@ -160,7 +161,7 @@ export function vMilestones() {
     <section class="sec"><h2>Monthly recap</h2>${mm ? item(recapTitle(mm.k), 'Photos, mood, measurements and good moments, then and now', { a: 'recap', data: `data-m="${mm.k}"`, cls: 'chev' }) : item('Your first month', `Arrives ${U.fmt(first, { wd: 1, year: 1 })}`, { a: 'recap', data: 'data-m="0"', cls: 'chev' })}</section>
     <section class="sec"><div class="gh"><h2>Letters to yourself</h2><button class="lnk" data-a="letternew">Write one</button></div>${ls.length ? ls.map(l => item(`Written ${U.fmt(l.date, { year: 1 })}`, unread(l) ? 'Ready to open' : arrived(l) ? 'Opened' : `Sealed until ${U.fmt(arrivals(l)[0].date, { year: 1 })}`, { a: 'letter', data: `data-id="${l.id}"`, cls: 'chev' })).join('') : '<p class="empty">Write to the person you\'ll be. Bloom brings your letter back at 3, 6 and 12 months.</p>'}</section>
     <section class="sec"><h2>Firsts</h2>${fs.length ? fs.map(f => item(esc(f.title), [`${U.fmt(f.date, { wd: 1 })}, ${U.dayLabel(S.set.startDate, f.date).toLowerCase()}`, f.note && esc(f.note)].filter(Boolean).join('<br>'), { a: 'edit', data: `data-id="${f.id}"`, cls: 'chev' })).join('') : '<p class="empty">The small moments are the ones you\'ll want to remember: the first time a stranger gets it right, the first time you catch yourself in a mirror and smile. Save them here.</p>'}</section>
-    <section class="sec"><h2>Your timeline</h2>${ms.map(m => `<div class="ms ${m.date <= t ? 'done' : ''}"><span class="d"></span><div><b>${m.label}</b><p class="xs mut">${U.fmt(m.date, { wd: 1, year: 1 })}</p></div><span class="sm ${m.date <= t ? 'mut' : 'b'}">${m.date <= t ? 'Reached' : U.rel(m.date)}</span></div>`).join('')}</section>
+    <section class="sec"><h2>Your timeline</h2>${ms.map(m => `<div class="ms ${m.date <= t ? 'done' : ''}"><span class="d"></span><div><b>${m.label}</b><p class="xs mut">${U.fmt(m.date, { wd: 1, year: 1 })}</p></div><span class="sm ${m.date <= t ? 'mut' : 'b'}">${m.date <= t ? 'Reached' : U.rel(m.date)}</span></div>`).join('')}${shown('changes') ? '<a class="lnk out" href="#changes">See what usually changes when</a>' : ''}</section>
     </div>`;
 }
 

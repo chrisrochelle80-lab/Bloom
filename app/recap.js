@@ -1,7 +1,7 @@
 // The monthly recap: one page for each full month since the start date, comparing then and now.
 import * as U from './util.js';
 import { spark } from './charts.js';
-import { measuresAll, rolling, thenNow } from './views.js';
+import { measuresAll, rolling, thenNow, rowText, ONE_OR_TWO } from './views.js';
 import { goalName, goalMetrics, amount, progress, times } from './goals.js';
 import { S, L, LEVELS, POSES, HAIR, item, top, after, monthMarks, recapTitle, arrivals, onSchedule, adherence, pillMeds } from './core.js';
 const { $$, esc } = U;
@@ -26,13 +26,14 @@ export function vRecap() {
     const to = U.ms(x.ends ? late : end), n = x.pts.filter(p => p[0] >= U.ms(m.from) && p[0] <= to).length;
     const v = n >= (x.ends ? 1 : 3) && thenNow(x, -Infinity, to, n);
     return v && { x, v, to, by: Math.abs(v.b - v.a) };
-  }).filter(Boolean), moved = q => q.by > q.x.near;
-  const row = ({ x, v }) => `<button class="m" type="button" data-a="trend" data-f="${esc(x.k)}"><b>${esc(x.l)}</b><span class="sp" data-k="${esc(x.k)}"></span><span><em>${v.text(0)} to</em> ${v.text(1)}</span></button>`;
+  }).filter(Boolean), moved = q => q.v.dir;
+  const row = ({ x, v }) => `<button class="m" type="button" data-a="trend" data-f="${esc(x.k)}"><b>${esc(x.l)}</b><span class="sp" data-k="${esc(x.k)}"></span><span>${rowText(x, v)}</span></button>`;
   const mind = nums.filter(q => q.x.scale), mood = mind.find(q => q.x.k === 's:mood'), others = mind.filter(q => q !== mood && moved(q)).sort((a, b) => b.by - a.by).slice(0, mood ? 3 : 4);
-  const sec = (h, list, hint = '') => list.length ? `<section class="sec"><h2>${h}</h2>${list.map(row).join('')}${hint ? `<p class="hint">${hint}</p>` : ''}</section>` : '';
+  let told = false;
+  const sec = (h, list, hint = '') => { if (!told && list.some(q => q.x.err)) { told = true; hint += (hint && ' ') + ONE_OR_TWO; } return list.length ? `<section class="sec"><h2>${h}</h2>${list.map(row).join('')}${hint ? `<p class="hint">${hint}</p>` : ''}</section>` : ''; };
   after(() => $$('.sp').forEach(e => {
     const q = nums.find(z => z.x.k === e.dataset.k), p = q.x.pts.filter(z => z[0] <= q.to);
-    spark(e, q.x.smooth ? rolling(p) : p, { x0: p[0][0], x1: q.to, step: q.x.step, ...(q.x.scale ? { min: 1, max: 5 } : {}) });
+    spark(e, q.x.smooth ? rolling(p) : p, { x0: p[0][0], x1: q.to, step: q.x.step, span: q.x.span, ...(q.x.scale ? { min: 1, max: 5 } : {}) });
   }));
 
   // Changes in the weekly body check, against the last one before this month.
@@ -55,8 +56,8 @@ export function vRecap() {
     days && line('Check-ins', `Out of ${U.diff(m.from, m.date)} days`, days)
   ].filter(Boolean);
 
-  const told = L('person').filter(r => r.state === 'knows' && inM(r)).length;
-  const life = [...L('paper').filter(r => r.state === 'done' && inM(r)).reverse().map(r => line(esc(r.title), `Done ${U.fmt(r.date)}`, '')), told && line('People you told', '', told)].filter(Boolean);
+  const knows = L('person').filter(r => r.state === 'knows' && inM(r)).length;
+  const life = [...L('paper').filter(r => r.state === 'done' && inM(r)).reverse().map(r => line(esc(r.title), `Done ${U.fmt(r.date)}`, '')), knows && line('People you told', '', knows)].filter(Boolean);
 
   // Goals that were on during the month: where a number stood at the end of it, and how often something was done.
   const gs = L('goal').filter(g => g.date < m.date && !g.paused && !(g.reached && g.reached < m.from)), gm = gs.length ? goalMetrics() : [];
@@ -77,7 +78,7 @@ export function vRecap() {
     vs.length && !vs.some(r => gap(r) <= 7) && item('This month\'s voice recording', 'To play next to your first one', { a: 'voiceadd', go: 'Record' })
   ].filter(Boolean) : [];
   const group = (h, rows) => rows.length ? `<section class="sec"><h2>${h}</h2>${rows.join('')}</section>` : '';
-  const parts = [photoSec, sec('Mind and mood', [mood, ...others].filter(Boolean), `Your first few check-ins, then your latest few up to ${U.fmt(end)}.${mind.some(q => !moved(q) && q !== mood) ? ' Anything not listed stayed about the same.' : ''}`),
+  const parts = [photoSec, sec('Mind and mood', [mood, ...others].filter(Boolean), `Compares your first check-ins with your latest, up to ${U.fmt(end)}.${mind.some(q => !moved(q) && q !== mood) ? " Anything not listed hasn't clearly changed." : ''}`),
     sec('Body', nums.filter(q => q.x.g === 'Body')), sec('Shape', nums.filter(q => q.x.g === 'Shape')), sec('Labs', nums.filter(q => q.x.g === 'Labs')), sec('Dose', nums.filter(q => q.x.g === 'Dose')), changes, group('Your voice', voice), moments, group('Your goals', goals), group('Your routine', routine), group('Your life', life), group('From you', letters)].join('');
 
   return `${top(recapTitle(m.k), 'milestones')}
