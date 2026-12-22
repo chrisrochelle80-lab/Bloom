@@ -1,7 +1,7 @@
 // Boot, router, new-day refresh, updates and click actions.
 import { DB } from './db.js';
 import * as U from './util.js';
-import { S, DEF, find, med, hooks, afterQ, toast, saveSet, saveFailed, commit, put, startMoves, drafts, draftKey, sheet, initSheet, closeSheet } from './core.js';
+import { S, DEF, HAIR, find, med, hooks, afterQ, toast, saveSet, saveFailed, commit, put, startMoves, drafts, draftKey, sheet, initSheet, closeSheet } from './core.js';
 import { vToday, vJournal, journalList, vPhotos, vCompare, vTrends } from './views.js';
 import { vMore, vMeds, vLabs, vAppts, vMilestones, vReminders, vSettings, vSetup, labDefsForm, custForm, eraseForm, pinForm, icsFile, importForm, vHealth, healthPaste, runShortcut } from './pages.js';
 import { injForm, checkinForm, weeklyForm, labForm, apptForm, questionForm, firstForm, letterForm, letterView, tapMood, medForm, refillForm, vialForm, supplyForm, shootForm, photoView, quickAdd, togglePill, prnPill, pillDay, startFix, reopen, FORMS } from './forms.js';
@@ -10,13 +10,14 @@ import { vRecap } from './recap.js';
 import { vGoals, goalNew, goalForm, goalIdea, goalView, tickHabit, finish } from './goals.js';
 import { vSigns, vHair, vSizes, labEveryForm, labBook, hairForm, sizeForm } from './care.js';
 import { vVoice, voiceForm, playVoice } from './voice.js';
+import { vRegrow, lightForm, lightSetForm, tickLight } from './regrow.js';
 import { backup, restore } from './backup.js';
 import { initLock, lock, whenUnlocked } from './lock.js';
 import { migrate } from './migrate.js';
 const { $, $$ } = U;
 
-const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth, recap: vRecap, goals: vGoals, signs: vSigns, voice: vVoice, hair: vHair, sizes: vSizes };
-const PARENT = { compare: 'photos', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more', recap: 'more', goals: 'more', signs: 'more', voice: 'more', hair: 'more', sizes: 'more' };
+const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth, recap: vRecap, goals: vGoals, signs: vSigns, voice: vVoice, hair: vHair, regrow: vRegrow, sizes: vSizes };
+const PARENT = { compare: 'photos', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more', recap: 'more', goals: 'more', signs: 'more', voice: 'more', hair: 'more', regrow: 'more', sizes: 'more' };
 const view = $('#view');
 
 let shownDay = '', shownPage = '', tapped = '';
@@ -113,6 +114,11 @@ const ACT = {
   voicego: d => { S.ui.vc = { a: d.id, b: d.b }; location.hash = '#voice'; },
   voicegoal: () => goalForm(null, 'habit', { title: 'Voice practice, ten minutes', per: 4 }),
   hairadd: d => hairForm(null, d.w ? d.w.split('|') : null),
+  light: () => { S.ui.ticked = 'light'; return tickLight(); },
+  lightday: d => tickLight(d.d),
+  lightadd: () => lightForm(),
+  lightset: () => lightSetForm(),
+  hairshoot: () => shootForm(HAIR),
   sizeadd: () => sizeForm(),
   labdefs: labDefsForm,
   apptadd: () => apptForm(),

@@ -18,9 +18,12 @@ export const POSES = [
   { k: 'back', l: 'Back', tip: 'Face away from the camera, same stance as the front photo.' },
   { k: 'face', l: 'Face', tip: 'Straight on, neutral expression, hair back if you can.' },
   { k: 'profile', l: 'Face profile', tip: 'Side view of your face, chin level.' },
+  { k: 'hairline', l: 'Hairline', tip: 'Hair pulled back, phone level with your forehead.' },
+  { k: 'crown', l: 'Crown', tip: 'Part your hair the same way. Set a timer and hold the phone above your head, or ask someone.' },
   { k: 'chest', l: 'Chest', tip: 'Same height and distance each time, arms at your sides.' },
   { k: 'other', l: 'Other', tip: 'Anything else you want to remember: an outfit, a look, a moment.' }
 ];
+export const HAIR = ['hairline', 'crown']; // for hair regrowth, taken on their own
 export const poseName = k => POSES.find(p => p.k === k)?.l || 'Photo';
 
 // Words for each step of the built-in scales. A scale you've renamed falls back to its two end words.
@@ -49,6 +52,7 @@ export const ICON = {
   letter: svg('<rect x="3" y="5.5" width="18" height="13.5" rx="2.5"/><path d="M4 7.5l8 6 8-6"/>'),
   voice: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/>'),
   hair: svg('<path d="M13 2.5L5.5 13.5h5L10 21.5 18.5 10h-5.5z"/>'),
+  light: svg('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>'),
   size: svg('<path d="M3.5 11.5v-8h8l9 9-8 8z"/><circle cx="8" cy="8" r="1.4"/>'),
   photo: svg('<rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M9 6l1.5-2h3L15 6"/>')
 };

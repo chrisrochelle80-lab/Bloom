@@ -39,7 +39,7 @@ function standing(g, p) {
   if (p.there) return `You're there, at ${amount(p.x, p.cur)}`;
   return `${amount(p.x, p.cur)} ${p.x.ends ? 'now' : 'lately'}, ${amount(p.x, p.left)} to go`;
 }
-const monday = d => U.add(d, -((U.pd(d).getDay() + 6) % 7));
+export const monday = d => U.add(d, -((U.pd(d).getDay() + 6) % 7));
 export const times = (g, from, to) => (g.ticks || []).filter(d => d >= from && d <= to).length;
 const thisWeek = g => `${times(g, monday(U.today()), U.add(monday(U.today()), 6))} of ${g.per} this week`;
 const often = n => n === 7 ? 'Every day' : n === 1 ? 'Once a week' : n === 2 ? 'Twice a week' : `${n} times a week`;

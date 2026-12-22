@@ -10,13 +10,14 @@ import {
   commit, saveSet, saveFailed, rerender, DEF, INJ_NAMES, FREQ, SLOTS, WD, weekly, freqText, nextDueDay, LEVELS, wu, lu, shareOrDownload, sinceShot, clearDraft, monthMarks, recapTitle, arrivals, arrived, unread
 } from './core.js';
 import { labsDue, labNext, hairNext } from './care.js';
+import { lightWeek } from './regrow.js';
 const { $, $$, esc } = U;
 
 export function vMore() {
   const st = moreStatus(), dot = c => `<span class="dot ${c || 'off'}" role="img" aria-label="${DOTL[c] || ''}" ${c ? '' : 'aria-hidden="true"'}></span>`;
   const groups = [
     ['Your care', [['meds', 'Medications'], ['labs', 'Lab results'], ['appts', 'Appointments and questions'], ['summary', 'Summary for your doctor'], ['signs', 'When to get help']]],
-    ['Your changes', [['goals', 'Goals'], ['milestones', 'Milestones, recaps and letters'], ['voice', 'Voice recordings'], ['hair', 'Hair removal'], ['sizes', 'Sizes']]],
+    ['Your changes', [['goals', 'Goals'], ['milestones', 'Milestones, recaps and letters'], ['voice', 'Voice recordings'], ['hair', 'Hair removal'], ['regrow', 'Hair regrowth'], ['sizes', 'Sizes']]],
     ['Bloom', [['health', 'Apple Health'], ['reminders', 'Reminders'], ['settings', 'Settings and backup']]]
   ];
   return `${top('More')}<div class="wrap"><label class="it chev first">${dot()}<span class="grow"><b>Import a file</b><small>Labs or medications Claude prepared for you</small></span><input type="file" accept=".json,application/json" id="importfile" class="vh"></label>
@@ -53,6 +54,7 @@ function moreStatus() {
   const v = L('voice')[0], hr = hairNext().find(x => U.diff(x.date, t) <= 28), hl = L('hair')[0];
   if (v) out.voice = ['', `Last one ${ago(v.date)}`];
   if (hl) out.hair = ['', hr ? `Next around ${U.fmt(hr.date)}` : `Last session ${ago(hl.date)}`];
+  out.regrow = ['', s.regrow ? `Red light, ${lightWeek()}` : 'Red light therapy and photos'];
   // backup: green within 2 weeks, yellow within a month
   if (s.lastBackup) out.settings = [age(s.lastBackup, 14, 30), `Backed up ${ago(s.lastBackup)}`];
   else if (S.recs.length) out.settings = ['r', 'No backup yet'];
@@ -171,6 +173,7 @@ export function ics() {
   }
   const BYDAY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
   if (r.pills) for (const m of pillMeds()) m.slots.forEach(sl => ev(`pill-${m.id}-${sl}`.replace(/\s/g, ''), nextDueDay(m), r[sl] || '09:00', weekly(m) ? `FREQ=WEEKLY;BYDAY=${m.days.map(d => BYDAY[d]).join(',')}` : 'FREQ=DAILY', r.discreet ? 'Bloom' : `${m.name} (${sl.toLowerCase()})`, 'Tap the pill in Bloom once taken.'));
+  if (r.light && s.regrow) ev('light', nextDueDay(s.regrow), r.lightAt || '20:00', `FREQ=WEEKLY;BYDAY=${s.regrow.days.map(d => BYDAY[d]).join(',')}`, r.discreet ? 'Bloom' : 'Red light therapy', 'Tick it in Bloom once it\'s done.');
   lines.push('END:VCALENDAR');
   return lines.map(fold).join('\r\n') + '\r\n';
 }
@@ -183,7 +186,7 @@ export function vReminders() {
     f.addEventListener('submit', e => e.preventDefault());
     f.addEventListener('change', async () => {
       try {
-        await saveSet(d => { d.remind.inj = f.inj.value; slots.forEach(sl => d.remind[sl] = f['t_' + sl].value); d.remind.pills = f.pills.checked; d.remind.discreet = f.discreet.checked; d.remind.check = f.check.checked; d.remind.checkAt = f.checkAt.value; });
+        await saveSet(d => { d.remind.inj = f.inj.value; slots.forEach(sl => d.remind[sl] = f['t_' + sl].value); d.remind.pills = f.pills.checked; d.remind.discreet = f.discreet.checked; d.remind.check = f.check.checked; d.remind.checkAt = f.checkAt.value; if (f.light) { d.remind.light = f.light.checked; d.remind.lightAt = f.lightAt.value; } });
         link();
       } catch (e) { saveFailed(e); }
     });
@@ -200,6 +203,7 @@ export function vReminders() {
         <div class="grid2">${slots.map(sl => F.time('t_' + sl, `${sl} pills`, r[sl] || '09:00')).join('')}</div>
         ${box('check', 'Also remind me to check in')}
         ${F.time('checkAt', 'Check-in', r.checkAt || '21:00')}
+        ${s.regrow ? `${box('light', 'Also remind me about red light therapy')}${F.time('lightAt', 'Red light therapy', r.lightAt || '20:00')}` : ''}
         ${box('discreet', 'Private titles (just "Bloom")')}
       </form>
       <a id="icslink" class="btn wide" href="#">Add to Calendar</a>

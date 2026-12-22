@@ -5,10 +5,11 @@ import { backup } from './backup.js';
 import { goalForm, goalNew, goalView } from './goals.js';
 import { hairForm, sizeForm } from './care.js';
 import { voiceForm } from './voice.js';
+import { lightForm } from './regrow.js';
 import * as U from './util.js';
 import {
   S, L, F, ICON, word, siteName, cap, find, med, injMeds, commit, put, saveSet, sheet, toast, rerender, vol, strength, suggestSite, activeVial, expired,
-  doseOn, nextChange, nextDue, planOn, sinceShot, startMoves, drafts, keepDraft, resumeWith, clearDraft, arrivals, arrived, unread, backupDue, monthMarks, item, reschedule, ALL_SITES, LEVELS, POSES, poseName, FREQ, SLOTS, WD, weekly, freqKey, wu, lu, hasSpiro, blobUrl, photoFile, shareOrDownload, closeSheet
+  doseOn, nextChange, nextDue, planOn, sinceShot, startMoves, drafts, keepDraft, resumeWith, clearDraft, arrivals, arrived, unread, backupDue, monthMarks, item, reschedule, ALL_SITES, LEVELS, POSES, HAIR, poseName, FREQ, SLOTS, WD, weekly, freqKey, wu, lu, hasSpiro, blobUrl, photoFile, shareOrDownload, closeSheet
 } from './core.js';
 const { $, $$, esc } = U;
 
@@ -485,11 +486,12 @@ export async function processImage(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 
-export function shootForm(onlyPose, shots = {}) {
+// only: the poses to take, or all of them. Hairline and crown join the full set once hair regrowth is in use.
+export function shootForm(only, shots = {}) {
   const lastOf = k => L('photo').find(p => p.pose === k), look = s => s ? `style="background:center/cover url(${s.thumb})"` : '';
-  const poses = onlyPose ? POSES.filter(p => p.k === onlyPose) : POSES;
+  const hair = only === HAIR, poses = POSES.filter(p => only ? only.includes(p.k) : !HAIR.includes(p.k) || S.set.regrow || lastOf(p.k));
   const body = `${F.date('date', 'Date', today(), `required max="${today()}"`)}
-    <p class="note sm">Same spot, same light, same distance, similar clothes. ${hasCamera() ? 'The camera shows your last photo faintly, so you can line up with it.' : 'Your last photo of each pose is on the left to line up with.'} Take as many or as few as you like.</p>
+    <p class="note sm">Same spot, same light, same distance, ${hair ? 'dry hair' : 'similar clothes'}. ${hasCamera() ? 'The camera shows your last photo faintly, so you can line up with it.' : 'Your last photo of each pose is on the left to line up with.'} Take as many or as few as you like.</p>
     <div>${poses.map(p => {
       const last = lastOf(p.k);
       return `<div class="pose"><div class="ref">${last ? `<img src="${last.thumb}" alt="Last ${esc(p.l)} photo">` : 'No photo yet'}</div>
@@ -497,7 +499,7 @@ export function shootForm(onlyPose, shots = {}) {
         ${hasCamera() ? `<button type="button" class="btn soft take" data-slot="${p.k}" ${look(shots[p.k])} aria-label="${shots[p.k] ? 'Retake' : 'Take'} ${esc(p.l.toLowerCase())} photo">${shots[p.k] ? '' : 'Take'}</button>`
           : `<label class="btn soft take" data-slot="${p.k}" ${look(shots[p.k])}><span>${shots[p.k] ? '' : 'Take'}</span><input type="file" accept="image/*" data-pose="${p.k}" aria-label="Take ${esc(p.l.toLowerCase())} photo"></label>`}</div>`;
     }).join('')}</div>
-    ${F.text('note', 'Note (optional)', '', 'placeholder="How you felt, what you were wearing…"')}`;
+    ${F.text('note', 'Note (optional)', '', `placeholder="${hair ? 'Days since washing, products you use…' : 'How you felt, what you were wearing…'}"`)}`;
   sheet('New photos', body, async fd => {
     const ks = Object.keys(shots);
     if (!ks.length) { toast('Take at least one photo first'); return false; }
@@ -512,7 +514,7 @@ export function shootForm(onlyPose, shots = {}) {
     rerender();
     toast(`${ks.length} photo${ks.length > 1 ? 's' : ''} saved in Bloom`, 'Save to Photos', () => shareOrDownload(files), 9000);
   }, {
-    saveLabel: 'Save', undo: () => Object.keys(shots).length && (() => shootForm(onlyPose, shots)),
+    saveLabel: 'Save', undo: () => Object.keys(shots).length && (() => shootForm(only, shots)),
     init: f => {
       const add = async (k, file) => {
         const b = $(`[data-slot="${k}"]`, f), w = b.querySelector('span') || b; w.textContent = '…';
@@ -569,7 +571,7 @@ export function quickAdd() {
 const OPEN = {
   injection: d => injForm(find(d.id), d.med), letter: d => letterForm(find(d.id)), goal: d => goalForm(find(d.id), d.med), weekly: d => weeklyForm(find(d.id)), lab: d => labForm(find(d.id)),
   appt: d => apptForm(find(d.id)), question: d => questionForm(find(d.id)), first: d => firstForm(find(d.id)), vial: d => vialForm(find(d.id), d.med),
-  hair: d => hairForm(find(d.id)), size: d => sizeForm(find(d.id))
+  light: d => lightForm(find(d.id)), hair: d => hairForm(find(d.id)), size: d => sizeForm(find(d.id))
 };
 // A check-in belongs to its day, which may have been saved some other way or have passed since.
 OPEN.checkin = d => { const day = draftDate(d); checkinForm(find(d.id) || (day && (L('checkin').find(r => r.date === day) || blank(day)))); };
@@ -578,4 +580,4 @@ export function reopen(d) {
   resumeWith(d, () => OPEN[d.type](d));
 }
 
-export const FORMS = { injection: r => injForm(r), checkin: r => checkinForm(r), weekly: r => weeklyForm(r), lab: r => labForm(r), appt: r => apptForm(r), question: r => questionForm(r), first: r => firstForm(r), photo: r => photoView(r), vial: r => vialForm(r), regimen: r => regimenForm(r), letter: r => letterView(r), goal: r => goalView(r), voice: r => voiceForm(r), hair: r => hairForm(r), size: r => sizeForm(r) };
+export const FORMS = { injection: r => injForm(r), checkin: r => checkinForm(r), weekly: r => weeklyForm(r), lab: r => labForm(r), appt: r => apptForm(r), question: r => questionForm(r), first: r => firstForm(r), photo: r => photoView(r), vial: r => vialForm(r), regimen: r => regimenForm(r), letter: r => letterView(r), goal: r => goalView(r), voice: r => voiceForm(r), hair: r => hairForm(r), light: r => lightForm(r), size: r => sizeForm(r) };

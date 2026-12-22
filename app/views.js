@@ -2,12 +2,13 @@
 import * as U from './util.js';
 import { lineChart, spark, cycleChart } from './charts.js';
 import {
-  S, L, med, injMeds, pillMeds, vol, doseOn, regimens, nextDue, lastInj, suggestSite, siteName, activeVial, vials, expired, dosesLeft, pillDaysLeft, planOn, drafts, draftKey, onSchedule, adherence, milestones, poseName, POSES,
+  S, L, med, injMeds, pillMeds, vol, doseOn, regimens, nextDue, lastInj, suggestSite, siteName, activeVial, vials, expired, dosesLeft, pillDaysLeft, planOn, drafts, draftKey, onSchedule, adherence, milestones, poseName, POSES, HAIR,
   LEVELS, ICON, word, monthMarks, recapTitle, arrivals, arrived, unread, shotLately, backupDue, item, top, wu, lu, standalone, blobUrl, after, rerender, weekly, dueOn, nextDueDay
 } from './core.js';
 import { goalRows, goalsMet, canAim, amount, progress, live } from './goals.js';
 import { labRows, hairRows, hairWords } from './care.js';
 import { voiceRows, voiceWords } from './voice.js';
+import { lightToday, regrowRows } from './regrow.js';
 const { $, $$, esc } = U;
 
 const greet = () => {
@@ -80,6 +81,7 @@ export function vToday() {
     const got = taken(m); if (!m.slots.length || (weekly(m) && !dueOn(m, t) && !got.length)) continue;
     m.slots.forEach((sl, i) => { const on = got.some(r => r.slot === i); list.push([on, item(esc(m.name), [esc(m.strength || ''), m.slots.length > 1 && esc(sl.toLowerCase())].filter(Boolean).join(', '), { a: 'pill', data: `data-med="${m.id}" data-slot="${i}"`, tick: on, cls: on && tick === m.id + i ? 'just' : '' })]); });
   }
+  const light = lightToday(tick); if (light) list.push(light);
   const said = ci && [s.scales.filter(x => x !== mx && ci.scales?.[x.k] != null).slice(0, 3).map(x => `${x.l} ${ci.scales[x.k]}`).join(', '), ci.symptoms?.length && ci.symptoms.slice(0, 2).join(', '), ci.win && `“${ci.win}”`, ci.note && 'a note'].filter(Boolean).slice(0, 2).join(', ');
   const more = said ? item('More about today', esc(said), { a: 'checkin', go: 'Edit' }) : item(mx ? 'More about today' : 'Check-in', mx ? 'Energy, sleep, symptoms or a good moment' : 'How are you today?', { a: 'checkin', go: 'Add' });
   const done = list.filter(x => x[0]).length;
@@ -93,10 +95,10 @@ export function vToday() {
   }
   for (const m of pills) if (weekly(m) && !dueOn(m, t) && !taken(m).length) up.push(item(`${esc(m.name)} ${U.diff(t, nextDueDay(m)) === 1 ? 'tomorrow' : `on ${dayName(nextDueDay(m))}`}`, esc(m.strength || ''), { a: 'pill', data: `data-med="${m.id}" data-slot="0"`, go: 'Took it today' }));
   up.push(...labRows(), ...hairRows());
-  const lw = L('weekly')[0], lp = L('photo')[0];
+  const lw = L('weekly')[0], lp = L('photo').find(p => !HAIR.includes(p.pose));
   if (lw ? U.diff(lw.date, t) >= 7 : n > 3) up.push(item('Weekly body check', lw ? `Last one ${U.rel(lw.date)}` : 'Your first one sets the baseline', { a: 'weekly', go: 'Start' }));
   if (lp ? U.diff(lp.date, t) >= 14 : n > 3) up.push(item('Progress photos', lp ? `Last ones ${U.rel(lp.date)}` : 'Your first set to look back on', { a: 'shoot', go: 'Take' }));
-  up.push(...voiceRows());
+  up.push(...regrowRows(), ...voiceRows());
   if (s.healthSync && U.diff(s.healthSync, t) >= 1) up.push(item('Apple Health', `Last synced ${U.rel(s.healthSync)}`, { a: 'hrun', go: 'Sync' }));
 
   // Up to the first shot and a few days past it: what's worth having from the very beginning.
@@ -140,7 +142,7 @@ export function vToday() {
 }
 
 // ---------- journal ----------
-const JT = [['all', 'All'], ['injection', 'Shots'], ['checkin', 'Check-ins'], ['weekly', 'Body'], ['photo', 'Photos'], ['lab', 'Labs'], ['appt', 'Visits'], ['first', 'Firsts'], ['letter', 'Letters'], ['voice', 'Voice'], ['hair', 'Hair removal'], ['size', 'Sizes'], ['regimen', 'Dose']];
+const JT = [['all', 'All'], ['injection', 'Shots'], ['checkin', 'Check-ins'], ['weekly', 'Body'], ['photo', 'Photos'], ['lab', 'Labs'], ['appt', 'Visits'], ['first', 'Firsts'], ['letter', 'Letters'], ['voice', 'Voice'], ['hair', 'Hair removal'], ['light', 'Red light'], ['size', 'Sizes'], ['regimen', 'Dose']];
 function entry(r) {
   const s = S.set;
   let h = '', p = [];
@@ -154,6 +156,7 @@ function entry(r) {
     case 'letter': h = 'Letter to yourself'; p = [unread(r) ? 'Ready to open' : arrived(r) ? r.text.slice(0, 160) + (r.text.length > 160 ? '…' : '') : `Sealed until ${U.fmt(arrivals(r)[0].date, { year: 1 })}`]; break;
     case 'voice': h = 'Voice recording'; p = [voiceWords(r), r.note]; break;
     case 'hair': h = hairWords(r); p = [[r.method, r.mins && `${r.mins} min`, r.pain != null && `pain ${r.pain} of 5`, r.who].filter(Boolean).join(', '), r.note]; break;
+    case 'light': h = 'Red light therapy'; p = [r.mins && `${r.mins} min`, r.note]; break;
     case 'size': h = `${r.item}, size ${r.size}`; p = [r.note]; break;
     case 'regimen': { const m = med(r.medId); h = 'Dose set'; p = [`${m?.name || ''} ${r.dose} mg every ${r.interval} days`]; break; }
   }
@@ -162,7 +165,7 @@ function entry(r) {
 // Everything written in an entry, for searching.
 function words(r) {
   const s = S.set, m = med(r.medId), at = (l, o) => (l || []).filter(x => o?.[x.k] != null).map(x => x.l);
-  return [U.fmt(r.date, { long: 1, year: 1, wd: 'long' }), U.fmt(r.date), JT.find(x => x[0] === r.type)?.[1], { injection: 'shot injection', checkin: 'check-in', weekly: 'body check', photo: 'photo', lab: 'lab results', appt: 'appointment visit', first: 'first', letter: 'letter to yourself', regimen: 'dose set', voice: 'voice recording', hair: 'hair removal', size: 'size' }[r.type], m?.name, r.site && siteName(r.site), r.doseMg != null && `${r.doseMg} mg`, r.dose != null && `${r.dose} mg`,
+  return [U.fmt(r.date, { long: 1, year: 1, wd: 'long' }), U.fmt(r.date), JT.find(x => x[0] === r.type)?.[1], { injection: 'shot injection', checkin: 'check-in', weekly: 'body check', photo: 'photo', lab: 'lab results', appt: 'appointment visit', first: 'first', letter: 'letter to yourself', regimen: 'dose set', voice: 'voice recording', hair: 'hair removal', light: 'red light therapy hair regrowth', size: 'size' }[r.type], m?.name, r.site && siteName(r.site), r.doseMg != null && `${r.doseMg} mg`, r.dose != null && `${r.dose} mg`,
     r.type === 'letter' && r.seen && r.text, r.notes, r.note, r.win, r.title, r.kind, r.provider, r.pose && poseName(r.pose), r.timing, r.method, r.who, r.item, r.size, ...(r.type === 'hair' ? r.where || [] : []), ...(r.symptoms || []), ...(r.reactions || []), ...at(s.labs, r.vals), ...s.areas.filter(a => r.areas?.[a.k]?.lvl > 0 || r.areas?.[a.k]?.note).flatMap(a => [a.l, r.areas[a.k].note])].filter(Boolean).join(' ').toLowerCase();
 }
 export function vJournal() {
@@ -172,11 +175,13 @@ export function vJournal() {
     <div class="scroll chips" style="margin-top:12px">${JT.map(([k, l]) => `<button class="chip ${k === f ? 'on' : ''}" aria-pressed="${k === f}" data-a="jf" data-f="${k}">${l}</button>`).join('')}</div>
     <p class="hint" id="jn" role="status">${note}</p><div id="jlist">${list}</div></div>`;
 }
+// For putting a day in order: the entry's own time, or when it was saved if that was the same day.
+const when = r => { const s = !r.time && r.at ? new Date(r.at) : null; return `${r.date} ${r.time || (s && U.ymd(s) === r.date ? s.toTimeString().slice(0, 5) : '')} ${r.at || 0}`; };
 // The entries that match, and how many there are when you're searching.
 export function journalList() {
   const f = S.ui.jf || 'all', lim = S.ui.jlim || 60, q = (S.ui.jq || '').toLowerCase().split(/\s+/).filter(Boolean);
   const types = JT.map(x => x[0]).slice(1);
-  const recs = S.recs.filter(r => types.includes(r.type) && (f === 'all' || r.type === f) && (!q.length || (w => q.every(x => w.includes(x)))(words(r)))).sort((a, b) => (b.date + (b.time || '') + (b.at || 0)).localeCompare(a.date + (a.time || '') + (a.at || 0)));
+  const recs = S.recs.filter(r => types.includes(r.type) && (f === 'all' || r.type === f) && (!q.length || (w => q.every(x => w.includes(x)))(words(r)))).map(r => [when(r), r]).sort((a, b) => b[0] < a[0] ? -1 : 1).map(x => x[1]);
   const days = [];
   for (const r of recs) { if (!days.length || days.at(-1).date !== r.date) days.push({ date: r.date, rs: [] }); days.at(-1).rs.push(r); }
   const shown = days.slice(0, lim);

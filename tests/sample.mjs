@@ -47,19 +47,23 @@ export const goals = async ({ co, U }) => {
   co.rerender();
 };
 
-// Voice recordings (two short tones), hair removal and sizes. Runs after the sample above.
+// Voice recordings (two short tones), hair removal, hair regrowth and sizes. Runs after the sample above.
 export const extras = async ({ co, U }) => {
   const t = U.today(), D = n => U.add(t, -n), wav = hz => {
     const n = 4000, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
     w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
     for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.sin(i / 8000 * hz * 6.283) * 9000, true); return b;
   };
-  await co.commit({ put: [
+  const pic = shade => { const c = document.createElement('canvas'); c.width = 315; c.height = 420; const x = c.getContext('2d'); x.fillStyle = shade; x.fillRect(0, 0, 315, 420); x.fillStyle = 'rgba(40,30,30,.6)'; x.beginPath(); x.ellipse(157, 190, 95, 60, 0, 0, 7); x.fill(); return c.toDataURL('image/jpeg', .7); };
+  const heads = [['head1', 'hairline', 62, '#c9b3a0'], ['head2', 'hairline', 31, '#d6c4b2'], ['head3', 'crown', 62, '#b9a390'], ['head4', 'crown', 31, '#cbb9a6']].map(([id, pose, n, shade]) => ({ type: 'photo', id, date: D(n), pose, thumb: pic(shade), w: 315, h: 420, note: '' }));
+  const raw = heads.map(h => ({ id: h.id, mime: 'image/jpeg', buf: Uint8Array.from(atob(h.thumb.split(',')[1]), c => c.charCodeAt(0)).buffer }));
+  await co.commit({ set: d => { d.regrow = { days: [1, 4], mins: 20 }; }, put: [
+    ...heads, ...[62, 59, 55, 52, 45, 41, 38, 31, 27, 24, 17, 10, 6, 3].map((n, i) => ({ type: 'light', id: 'light' + i, date: D(n), mins: 20, note: i === 5 ? 'Scalp a little warm' : '' })),
     { type: 'voice', id: 'va', date: D(66), dur: .5, note: 'First try' }, { type: 'voice', id: 'vb', date: D(5), dur: .5, note: '' },
     { type: 'hair', id: 'ha', date: D(80), method: 'Laser', where: ['Face', 'Neck'], next: D(38), mins: 25, who: 'Clinic', pain: 3, note: '' }, { type: 'hair', id: 'hb', date: D(38), method: 'Laser', where: ['Face', 'Neck'], next: U.add(t, 4), mins: 25, who: 'Clinic', pain: null, note: '' },
     { type: 'hair', id: 'hc', date: D(10), method: 'Electrolysis', where: ['Chest'], next: '', mins: 90, who: '', pain: null, note: 'A little red after' },
     { type: 'size', id: 'sa', date: D(60), item: 'Top', size: 'XL', note: '' }, { type: 'size', id: 'sb', date: D(9), item: 'Top', size: 'L', note: 'Loose in the shoulders' }, { type: 'size', id: 'sc', date: D(50), item: 'Shoes', size: '10.5', note: 'Flats' },
     ...co.L('weekly').map((x, i) => ({ ...x, meas: { ...x.meas, bust: U.r1(37.8 - i * .1), underbust: 35.6 } }))
-  ], putBlobs: [{ id: 'va', mime: 'audio/wav', buf: wav(180) }, { id: 'vb', mime: 'audio/wav', buf: wav(220) }] });
+  ], putBlobs: [...raw, { id: 'va', mime: 'audio/wav', buf: wav(180) }, { id: 'vb', mime: 'audio/wav', buf: wav(220) }] });
   co.rerender();
 };

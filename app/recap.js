@@ -3,7 +3,7 @@ import * as U from './util.js';
 import { spark } from './charts.js';
 import { measuresAll, rolling, thenNow } from './views.js';
 import { goalName, goalMetrics, amount, progress, times } from './goals.js';
-import { S, L, LEVELS, POSES, item, top, after, monthMarks, recapTitle, arrivals, onSchedule, adherence, pillMeds } from './core.js';
+import { S, L, LEVELS, POSES, HAIR, item, top, after, monthMarks, recapTitle, arrivals, onSchedule, adherence, pillMeds } from './core.js';
 const { $$, esc } = U;
 
 export function vRecap() {
@@ -14,10 +14,10 @@ export function vRecap() {
 
   // Photos: the first one of each pose, next to the one closest to the month mark. A few days late still counts.
   const photos = L('photo').filter(p => p.date <= late);
-  const pairs = POSES.filter(p => p.k !== 'other').map(p => {
+  const both = list => list.map(p => {
     const l = photos.filter(x => x.pose === p.k), then = l.at(-1), now = l.filter(x => x.date >= m.from).sort((a, b) => gap(a) - gap(b))[0];
     return now && U.diff(then.date, now.date) >= 7 ? { l: p.l, then, now } : null;
-  }).filter(Boolean).slice(0, 3);
+  }).filter(Boolean), pairs = [...both(POSES.filter(p => p.k !== 'other' && !HAIR.includes(p.k))).slice(0, 3), ...both(POSES.filter(p => HAIR.includes(p.k)))];
   const side = (p, w, l) => `<span><img src="${p.thumb}" alt="${esc(l)}"><small>${w}, ${U.fmt(p.date)}</small></span>`;
   const photoSec = pairs.length ? `<section class="sec"><h2>Photos</h2>${pairs.map(q => `<button type="button" class="pair" data-a="pair" data-id="${q.then.id}" data-b="${q.now.id}">${side(q.then, 'Then', q.l)}${side(q.now, 'Now', q.l)}</button>`).join('')}<p class="hint">Tap a pair to compare it with the slider.</p></section>` : '';
 
@@ -45,12 +45,13 @@ export function vRecap() {
     .map(([r, w]) => item(esc(w), U.fmt(r.date, { wd: 1 }), { a: 'edit', data: `data-id="${r.id}"`, cls: 'chev' }));
   const moments = good.length ? `<section class="sec"><h2>Good moments</h2>${good.slice(0, 6).join('')}${good.length > 6 ? `<details><summary class="lnk">Show ${good.length - 6} more</summary>${good.slice(6).join('')}</details>` : ''}</section>` : '';
 
-  const shots = L('injection').filter(inM), { ok, n } = onSchedule(shots), days = new Set(L('checkin').filter(inM).map(r => r.date)).size, hair = L('hair').filter(inM).length;
+  const shots = L('injection').filter(inM), { ok, n } = onSchedule(shots), days = new Set(L('checkin').filter(inM).map(r => r.date)).size, hair = L('hair').filter(inM).length, light = L('light').filter(inM).length;
   const line = (h, sub, v) => `<div class="it"><span class="grow"><b>${h}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="val"><b>${v}</b></span></div>`;
   const routine = [
     shots.length && line('Shots', n ? (ok === n ? 'Every one on schedule' : `${ok} of ${n} on schedule`) : '', shots.length),
     ...pillMeds().filter(p => p.slots.length).map(p => [p, adherence(p, m.from, end)]).filter(q => q[1]).map(([p, a]) => line(esc(p.name), `${a.got} of ${U.plural(a.due, 'dose')}`, `${a.pct}%`)),
     hair && line('Hair removal', '', U.plural(hair, 'session')),
+    light && line('Red light therapy', '', U.plural(light, 'session')),
     days && line('Check-ins', `Out of ${U.diff(m.from, m.date)} days`, days)
   ].filter(Boolean);
 
@@ -67,7 +68,8 @@ export function vRecap() {
   const vs = L('voice').filter(r => r.date <= late), vNow = vs.filter(r => r.date >= m.from).sort((a, b) => gap(a) - gap(b))[0], vThen = vs.at(-1);
   const voice = vNow && vThen.id !== vNow.id ? [item('Hear them side by side', `${U.fmt(vThen.date)} and ${U.fmt(vNow.date)}`, { a: 'voicego', data: `data-id="${vThen.id}" data-b="${vNow.id}"`, cls: 'chev' })] : [];
   const missing = fresh ? [
-    !photos.some(p => gap(p) <= 7) && item('This month\'s photos', 'They\'ll show up here next to your first ones', { a: 'shoot', go: 'Take' }),
+    !photos.some(p => gap(p) <= 7 && !HAIR.includes(p.pose)) && item('This month\'s photos', 'They\'ll show up here next to your first ones', { a: 'shoot', go: 'Take' }),
+    S.set.regrow && !photos.some(p => gap(p) <= 7 && HAIR.includes(p.pose)) && item('This month\'s hairline and crown', 'To see next to your first ones', { a: 'hairshoot', go: 'Take' }),
     !wk.some(r => gap(r) <= 7) && item('This month\'s body check', 'Measurements and changes you notice', { a: 'weekly', go: 'Start' }),
     vs.length && !vs.some(r => gap(r) <= 7) && item('This month\'s voice recording', 'To play next to your first one', { a: 'voiceadd', go: 'Record' })
   ].filter(Boolean) : [];
