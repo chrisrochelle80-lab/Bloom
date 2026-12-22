@@ -1,6 +1,6 @@
 // Looking after yourself: when to get help, when labs are due, hair removal, and sizes.
 import * as U from './util.js';
-import { S, L, F, TALK, shown, item, top, after, lu, cap, siteName, injMeds, pillMeds, lastInj, nextDue, doseOn, freqText, put, saveSet, sheet, toast, rerender } from './core.js';
+import { S, L, F, TALK, shown, item, top, after, lu, cap, siteLong, injMeds, pillMeds, lastInj, nextDue, doseOn, freqText, put, saveSet, sheet, toast, rerender } from './core.js';
 import { deleter, apptForm } from './forms.js';
 const { $, $$, esc } = U;
 
@@ -20,7 +20,7 @@ export function vSigns() {
   after(() => { if (!S.set.sawSigns) saveSet(d => { d.sawSigns = true; }).catch(console.error); });
   const list = l => l.map(([b, s]) => `<li><b>${b}</b>${s ? `<small>${s}</small>` : ''}</li>`).join('');
   const meds = [
-    ...injMeds().filter(m => m.name).map(m => { const l = lastInj(m.id), { dose, interval } = doseOn(m); return [m.name, [dose != null && `${dose} mg every ${interval} days`, l && `last shot ${U.fmt(l.date)}${l.time ? ` at ${U.fmtTime(l.time)}` : ''}${l.site ? `, ${siteName(l.site)}` : ''}`].filter(Boolean).join(', ')]; }),
+    ...injMeds().filter(m => m.name).map(m => { const l = lastInj(m.id), { dose, interval } = doseOn(m); return [m.name, [dose != null && `${dose} mg every ${interval} days`, l && `last shot ${U.fmt(l.date)}${l.time ? ` at ${U.fmtTime(l.time)}` : ''}${l.site ? `, ${siteLong(l.site)}` : ''}`].filter(Boolean).join(', ')]; }),
     ...pillMeds().map(m => [m.name, [m.strength, freqText(m).replace(/^./, c => c.toLowerCase())].filter(Boolean).join(', ')])
   ];
   return `${top('When to get help', 'more')}<div class="wrap">

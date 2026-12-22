@@ -4,7 +4,7 @@ import * as U from './util.js';
 import { S, DEF, HAIR, find, med, hooks, afterQ, toast, saveSet, saveFailed, commit, put, startMoves, drafts, draftKey, sheet, initSheet, closeSheet } from './core.js';
 import { vToday, vJournal, journalList, vPhotos, vCompare, vTrends } from './views.js';
 import { vMore, vMeds, vLabs, vAppts, vMilestones, vSettings, vSetup, labDefsForm, eraseForm, pinForm, importForm, vHealth, healthPaste, runShortcut, pagesForm, suggestForm } from './pages.js';
-import { injForm, checkinForm, weeklyForm, labForm, apptForm, questionForm, firstForm, letterForm, letterView, tapMood, medForm, refillForm, vialForm, supplyForm, shootForm, photoView, quickAdd, togglePill, prnPill, pillDay, startFix, reopen, FORMS } from './forms.js';
+import { injForm, checkinForm, weeklyForm, labForm, apptForm, questionForm, firstForm, letterForm, letterView, tapMood, medForm, refillForm, vialForm, supplyForm, shootForm, photoView, blank, quickAdd, togglePill, prnPill, pillDay, startFix, reopen, FORMS } from './forms.js';
 import { vSummary, sharePdf } from './summary.js';
 import { vRecap } from './recap.js';
 import { vGoals, goalNew, goalForm, goalIdea, goalView, tickHabit, finish } from './goals.js';
@@ -16,13 +16,14 @@ import { vPapers, vPeople, paperSteps, paperForm, paperDone, personForm, told } 
 import { custForm } from './track.js';
 import { vReminders, icsFile, calendarLeave, calendarGone } from './remind.js';
 import { awayAll, awayForm, awayNo } from './away.js';
+import { vShot, shotNote, stepTick, spotOk, spotForm } from './shot.js';
 import { backup, restore, lostFiles } from './backup.js';
 import { initLock, lock, whenUnlocked } from './lock.js';
 import { migrate } from './migrate.js';
 const { $, $$ } = U;
 
-const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth, recap: vRecap, goals: vGoals, signs: vSigns, changes: vChanges, voice: vVoice, hair: vHair, regrow: vRegrow, sizes: vSizes, papers: vPapers, people: vPeople };
-const PARENT = { compare: 'photos', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more', recap: 'more', goals: 'more', signs: 'more', changes: 'more', voice: 'more', hair: 'more', regrow: 'more', sizes: 'more', papers: 'more', people: 'more' };
+const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth, recap: vRecap, goals: vGoals, signs: vSigns, shot: vShot, changes: vChanges, voice: vVoice, hair: vHair, regrow: vRegrow, sizes: vSizes, papers: vPapers, people: vPeople };
+const PARENT = { compare: 'photos', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more', recap: 'more', goals: 'more', signs: 'more', shot: 'more', changes: 'more', voice: 'more', hair: 'more', regrow: 'more', sizes: 'more', papers: 'more', people: 'more' };
 const view = $('#view');
 
 const theDay = () => U.today() + (U.lateNight() ? ' late' : '');
@@ -98,6 +99,11 @@ const ACT = {
   first: () => firstForm(),
   edit: d => { const r = find(d.id); if (r && FORMS[r.type]) FORMS[r.type](r); },
   photo: d => photoView(find(d.id)),
+  jview: async d => { await saveSet(x => { if (d.f === 'month') x.jv = 'month'; else delete x.jv; }); render(); },
+  jday: d => { S.ui.jd = d.d; render(); const s = $('#jday'), over = s && s.getBoundingClientRect().top + 150 - (innerHeight - 90); if (over > 0) scrollBy({ top: over, behavior: 'smooth' }); },
+  jmon: d => { S.ui.jm = d.m || ''; S.ui.jd = undefined; render(); },
+  checkday: d => checkinForm(blank(d.d)), pillon: d => pillDay(d.d),
+  shotnote: shotNote, step: (d, el) => stepTick(d.i, el.checked), spotok: d => spotOk(d.id), spotbad: d => spotForm(find(d.id)),
   jf: d => { S.ui.jf = d.f; S.ui.jlim = 60; render(); },
   jmore: () => { S.ui.jlim = (S.ui.jlim || 60) + 60; render(); },
   pf: d => { S.ui.pf = d.f; render(); },

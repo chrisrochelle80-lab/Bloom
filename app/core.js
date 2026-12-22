@@ -36,7 +36,18 @@ export const WORDS = {
   sensitivity: ['Muted', 'A little', 'Some', 'Tender', 'Very tender'], irritability: ['Patient', 'A little short', 'On edge', 'Irritable', 'Short-fused']
 };
 export const word = (x, v) => { const w = WORDS[x.k]; return w && w[0] === x.lo && w[4] === x.hi ? w[v - 1] : v <= 1 && x.lo ? x.lo : v >= 5 && x.hi ? x.hi : `${v} of 5`; };
-export const siteName = s => (s || '').replace(/^L /, 'left ').replace(/^R /, 'right ');
+// What each spot is called, and how to find it. Handouts and clinics use the longer names, so summaries do too.
+export const SITES = {
+  thigh: { name: 'thigh', title: 'Thigh', how: 'The outer side of your thigh, in the middle third between hip and knee.' },
+  ventrogluteal: { name: 'hip', title: 'Hip', how: "The side of your hip, called ventrogluteal. It's hard to reach on your own, so many guides say to have someone help." },
+  dorsogluteal: { name: 'buttock', title: 'Buttock', how: 'The upper, outer part of your buttock, called dorsogluteal. A large nerve runs near it, so ask your provider before using this one.' },
+  deltoid: { name: 'upper arm', title: 'Upper arm', how: 'The muscle at the top of your arm, called the deltoid. Skip it if the muscle is small or hard to feel.' },
+  abdomen: { name: 'belly', title: 'Belly', how: 'For shots under the skin, not into a muscle. Stay away from your belly button.' }
+};
+export const siteKind = s => (s || '').slice(2);
+const side = s => (s || '').replace(/^L /, 'left ').replace(/^R /, 'right ');
+export const siteName = s => { const k = SITES[siteKind(s)]; return k ? side(s.slice(0, 2) + k.name) : side(s); };
+export const siteLong = s => { const k = siteKind(s), n = SITES[k]?.name; return !n || n === k ? siteName(s) : `${siteName(s)} (${k})`; };
 export const cap = s => String(s ?? '').replace(/^./, c => c.toUpperCase());
 
 const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -58,6 +69,12 @@ export const ICON = {
   paper: svg('<path d="M6 2.8h8l4.5 4.5v14H6z"/><path d="M13.8 3v4.6h4.6M9 12.2h6.4M9 16h6.4"/>'),
   person: svg('<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.6-4 3.6-6.3 7.5-6.3s6.9 2.3 7.5 6.3"/>'),
   size: svg('<path d="M3.5 11.5v-8h8l9 9-8 8z"/><circle cx="8" cy="8" r="1.4"/>'),
+  pill: svg('<rect x="2.6" y="7.800" width="18.8" height="8.400" rx="4.200" transform="rotate(-45 12 12)"/><path d="M9 9l6 6"/>'),
+  help: svg('<path d="M12 3.800l9 15.700H3z"/><path d="M12 10v4.200M12 16.700v.1"/>'),
+  clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5.300l3.500 2"/>'),
+  heart: svg('<path d="M12 20.200S3.300 15.200 3.300 9.100A4.700 4.700 0 0 1 12 6.600a4.700 4.700 0 0 1 8.700 2.500c0 6.100-8.700 11.100-8.700 11.100z"/>'),
+  bell: svg('<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.800 2H4.200zM10 21.500h4"/>'),
+  clip: svg('<rect x="4.800" y="4.500" width="14.400" height="16.500" rx="2.500"/><path d="M9 4.500V2.800h6v1.700M9 10.500h6M9 14.800h6"/>'),
   photo: svg('<rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M9 6l1.5-2h3L15 6"/>')
 };
 // One row in a list. go: words on the right; tick: true or false for a check circle; still: nothing to tap.
@@ -119,7 +136,7 @@ export const DEF = () => ({
 // Pages under More can be hidden. They also leave Today, the Add list and the Journal's filters; entries are kept.
 export const shown = page => !(S.set.hide || []).includes(page);
 // Things Today suggests on its own. Any of them can be turned off.
-export const SUGGEST = [['start', 'Getting started', 'The first few days'], ['weekly', 'Body check', 'Once a week'], ['photos', 'Photos', 'Progress, hairline and crown'], ['voice', 'Voice recording', 'Once a month'], ['health', 'Apple Health', 'When it hasn\'t synced today'], ['back', 'Looking back', 'Good moments and photos from months ago']];
+export const SUGGEST = [['start', 'Getting started', 'The first few days'], ['weekly', 'Body check', 'Once a week'], ['photos', 'Photos', 'Progress, hairline and crown'], ['spot', 'After a shot', 'How the spot feels the next day'], ['voice', 'Voice recording', 'Once a month'], ['health', 'Apple Health', 'When it hasn\'t synced today'], ['back', 'Looking back', 'Good moments and photos from months ago']];
 export const suggests = k => !(S.set.quiet || []).includes(k);
 
 // ---------- body checks ----------

@@ -17,21 +17,23 @@ import { labKey, retire } from './track.js';
 const { $, $$, esc } = U;
 
 const GROUPS = [
-  ['Your care', [['meds', 'Medications'], ['labs', 'Lab results'], ['appts', 'Appointments and questions'], ['summary', 'Summary for your doctor'], ['signs', 'When to get help']]],
-  ['Your changes', [['goals', 'Goals'], ['changes', 'What changes when'], ['milestones', 'Milestones, recaps and letters'], ['voice', 'Voice recordings'], ['hair', 'Hair removal'], ['regrow', 'Hair regrowth'], ['sizes', 'Sizes']]],
-  ['Your life', [['papers', 'Name and ID changes'], ['people', 'Who knows']]],
-  ['Bloom', [['health', 'Apple Health'], ['reminders', 'Reminders'], ['settings', 'Settings and backup']]]
+  ['Your care', [['shot', 'Shot day', 'injection'], ['meds', 'Medications', 'pill'], ['labs', 'Lab results', 'lab'], ['appts', 'Appointments and questions', 'appt'], ['summary', 'Summary for your doctor', 'clip'], ['signs', 'When to get help', 'help']]],
+  ['Your changes', [['goals', 'Goals', 'goal'], ['changes', 'What changes when', 'clock'], ['milestones', 'Milestones, recaps and letters', 'first'], ['voice', 'Voice recordings', 'voice'], ['hair', 'Hair removal', 'hair'], ['regrow', 'Hair regrowth', 'light'], ['sizes', 'Sizes', 'size']]],
+  ['Your life', [['papers', 'Name and ID changes', 'paper'], ['people', 'Who knows', 'person']]],
+  ['Bloom', [['health', 'Apple Health', 'heart'], ['reminders', 'Reminders', 'bell'], ['settings', 'Settings and backup', 'regimen']]]
 ];
-const FIXED = ['meds', 'labs', 'appts', 'summary', 'signs', 'reminders', 'settings']; // these always show
+const FIXED = ['shot', 'meds', 'labs', 'appts', 'summary', 'signs', 'reminders', 'settings']; // these always show
 export function vMore() {
-  const st = moreStatus(), dot = c => `<span class="dot ${c || 'off'}" role="img" aria-label="${DOTL[c] || ''}" ${c ? '' : 'aria-hidden="true"'}></span>`;
-  const groups = GROUPS.map(([g, l]) => [g, l.filter(([h]) => shown(h))]).filter(g => g[1].length), gone = (S.set.hide || []).length;
-  return `${top('More')}<div class="wrap"><label class="it chev first">${dot()}<span class="grow"><b>Import a file</b><small>Labs or medications Claude prepared for you</small></span><input type="file" accept=".json,application/json" id="importfile" class="vh"></label>
-    ${groups.map(([g, items]) => `<section class="sec"><h2>${g}</h2>${items.map(([h, t]) => item(t, st[h] ? esc(st[h][1]) : '', { href: '#' + h, pre: dot(st[h]?.[0]), cls: 'chev' })).join('')}</section>`).join('')}
+  const st = moreStatus(), dot = c => c ? `<span class="dot ${c}" role="img" aria-label="${DOTL[c]}"></span>` : '';
+  const groups = GROUPS.map(([g, l]) => [g, l.filter(([h]) => shown(h) && (h !== 'shot' || injMeds().length))]).filter(g => g[1].length), gone = (S.set.hide || []).length;
+  return `${top('More')}<div class="wrap">
+    ${groups.map(([g, items]) => `<section class="sec"><h2>${g}</h2>${items.map(([h, t, ic]) => item(t, st[h] ? esc(st[h][1]) : '', { href: '#' + h, pre: `<span class="ic ${h === 'shot' ? 'cyc' : ''}">${ICON[ic]}${dot(st[h]?.[0])}</span>`, cls: 'chev' })).join('')}</section>`).join('')}
     <button class="lnk" style="margin-top:10px" data-a="pages">Choose what shows here${gone ? ` (${gone} hidden)` : ''}</button>
     <p class="xs mut legend" style="margin-top:16px">${dot('g')} Up to date ${dot('y')} Due soon ${dot('r')} Needs attention</p>
     <p class="xs mut" style="margin-top:10px">Everything is stored on this phone only. Bloom isn't able to send it anywhere.</p></div>`;
 }
+// Labs and medications can come from a file, from their own pages as well as Settings.
+const importLink = sub => `<label class="it chev" style="margin-top:14px"><span class="grow"><b>Import a file</b><small>${sub}</small></span><input type="file" accept=".json,application/json" id="importfile" class="vh"></label>`;
 // Pages that aren't used can leave More. Their entries stay in the Journal and in backups.
 export function pagesForm() {
   const can = GROUPS.map(([g, l]) => [g, l.filter(([h]) => !FIXED.includes(h))]).filter(g => g[1].length);
@@ -77,6 +79,7 @@ function moreStatus() {
   const gs = L('goal').filter(g => !g.reached && !g.paused).length;
   if (gs) out.goals = ['', `${gs} in progress`];
   out.signs = ['', 'Warning signs, and who to call']; out.changes = ['', changesStatus()]; out.papers = ['', paperStatus()]; out.people = ['', peopleStatus()]; out.sizes = ['', 'Bra size, clothes and shoes'];
+  const sh = [...injMeds()].map(nextDue).sort()[0]; if (sh) out.shot = ['', sh === t ? 'Due today' : sh < t ? `Due since ${U.fmt(sh)}` : `Next one ${U.fmt(sh, { wd: 1 })}`];
   const v = L('voice')[0], hr = hairNext().find(x => U.diff(x.date, t) <= 28), hl = L('hair')[0];
   if (v) out.voice = ['', `Last one ${ago(v.date)}`];
   if (hl) out.hair = ['', hr ? `Next around ${U.fmt(hr.date)}` : `Last session ${ago(hl.date)}`];
@@ -110,8 +113,9 @@ export function vMeds() {
   return `${top('Medications', 'more', '<button class="btn sm" data-a="med">Add</button>')}
     <div class="wrap">${shots}
       ${pills.length ? `<section class="sec"><h2>Pills</h2>${pills.map(pill).join('')}</section>` : ''}
-      <section class="sec"><div class="gh"><h2>Shot supplies</h2><button class="lnk" data-a="supply">Add</button></div><p class="hint" style="margin:0 0 6px">Counts go down by themselves each time you log a shot.</p>${sup}</section>
+      <section class="sec"><div class="gh"><h2>Shot supplies</h2><button class="lnk" data-a="supply">Add</button></div><p class="hint" style="margin:0 0 6px">Counts go down by themselves each time you log a shot.</p>${sup}<a class="lnk in" href="#shot">Supplies and steps for shot day</a></section>
       ${off.length ? `<section class="sec"><h2>Stopped</h2>${off.map(pill).join('')}</section>` : ''}
+      ${importLink('A medication list Claude prepared for you')}
     </div>`;
 }
 
@@ -126,6 +130,7 @@ export function vLabs() {
     ${latest.length ? `<section class="sec"><h2>Latest</h2>
       ${latest.map(({ d, v, date }) => { const [w, c] = status(d, v); return `<button class="it chev" data-a="trend" data-f="l:${esc(d.k)}"><span class="grow"><b>${esc(d.l)}</b><small>${U.fmt(date)}${target(d)}</small></span><span class="val"><b>${esc(v)}</b> <small>${esc(d.u)}</small>${w ? `<small class="${c}">${w}</small>` : ''}</span></button>`; }).join('')}</section>` : `<p style="margin-top:12px">When you get bloodwork back, add it here to see your levels over time. Ask your provider which numbers they're aiming for and add those as targets.</p>`}
     <button class="lnk" style="margin-top:10px" data-a="labdefs">Edit tests and targets</button>
+    ${importLink('Lab results Claude prepared for you')}
     ${labNext()}
     ${labs.length ? `<section class="sec"><h2>By date</h2>${labs.map(r => item(U.fmt(r.date, { wd: 1, year: 1 }), [[r.date < S.set.startDate ? 'Before starting' : sinceShot(r.date) && cap(sinceShot(r.date).text), r.timing && esc(r.timing)].filter(Boolean).join(', '), defs.filter(d => r.vals?.[d.k] != null).map(d => `${esc(d.l)} ${esc(r.vals[d.k])}`).join(', ')].filter(Boolean).join('<br>'), { a: 'edit', data: `data-id="${r.id}"`, cls: 'chev' })).join('')}</section>` : ''}
     </div>`;
@@ -205,7 +210,7 @@ export function vSettings() {
       <button class="btn wide" style="margin-top:14px" data-a="backup">Create backup</button>${files > FEW ? '<p class="hint" style="margin-top:10px">Most backups are just your entries, so they\'re small. Photos and recordings go in once a month.</p><button class="lnk" data-a="backupall">Back up photos and recordings now</button>' : ''}
       <label class="row" style="margin-top:10px"><input type="checkbox" class="cb" data-a="askbk" ${s.askBackup === false ? '' : 'checked'}> Remind me after each shot</label>
       <label class="it chev" style="margin-top:12px"><span class="grow"><b>Restore from a backup</b></span><input type="file" accept=".json,application/json" id="restore" class="vh"></label>
-      <label class="it chev"><span class="grow"><b>Import a file</b><small>Adds entries without touching what's here</small></span><input type="file" accept=".json,application/json" id="importfile" class="vh"></label></section>
+      ${importLink("Adds entries without touching what's here").replace(' style="margin-top:14px"', '')}</section>
     <section class="sec"><h2>Privacy</h2>${item('Passcode', s.pin ? 'On. Bloom locks when you leave it for 30 seconds.' : 'Off', { a: 'pin', go: s.pin ? 'Change' : 'Turn on' })}${s.pin ? '<button class="lnk" data-a="pinoff">Turn off passcode</button>' : ''}</section>
     <section class="sec"><h2>What you track</h2>
       ${[['scales', 'Mood and mind scales'], ['symptoms', 'Symptoms'], ['areas', 'Body changes'], ['measures', 'Measurements']].map(([k, l]) => item(l, `${s[k].length} items`, { a: 'cust', data: `data-f="${k}"`, cls: 'chev' })).join('')}${item('Pages', s.hide?.length ? `${s.hide.length} hidden` : 'All of them show', { a: 'pages', cls: 'chev' })}${item('What Today suggests', s.quiet?.length ? `${s.quiet.length} turned off` : 'Everything', { a: 'suggest', cls: 'chev' })}</section>

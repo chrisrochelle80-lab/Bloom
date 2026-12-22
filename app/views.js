@@ -2,7 +2,7 @@
 import * as U from './util.js';
 import { lineChart, spark, cycleChart } from './charts.js';
 import {
-  S, L, med, injMeds, pillMeds, vol, doseOn, regimens, nextDue, lastInj, suggestSite, siteName, activeVial, vials, expired, longOpen, dosesLeft, pillDaysLeft, planOn, drafts, draftKey, cap, onSchedule, adherence, milestones, poseName, POSES, HAIR,
+  S, L, med, injMeds, pillMeds, vol, doseOn, regimens, nextDue, lastInj, suggestSite, siteName, siteLong, activeVial, vials, expired, longOpen, dosesLeft, pillDaysLeft, planOn, drafts, draftKey, cap, onSchedule, adherence, milestones, poseName, POSES, HAIR,
   LEVELS, ICON, word, monthMarks, recapTitle, arrivals, arrived, unread, shotLately, backupDue, item, top, shown, wu, lu, standalone, suggests, rated, fullDue, blobUrl, after, rerender, weekly, dueOn, nextDueDay
 } from './core.js';
 import { goalRows, goalsMet, canAim, amount, progress, live } from './goals.js';
@@ -12,6 +12,8 @@ import { lightToday, regrowRows } from './regrow.js';
 import { paperRows, happened } from './papers.js';
 import { calendarAlert } from './remind.js';
 import { awayCard } from './away.js';
+import { spotRow } from './shot.js';
+import { monthView, showMonth } from './month.js';
 const { $, $$, esc } = U;
 
 const weekday = d => U.pd(d).toLocaleDateString(undefined, { weekday: 'long' });
@@ -81,6 +83,7 @@ export function vToday() {
     if (x.today) list.push([true, item(name, `${x.last.volMl ? `${x.last.volMl} mL, ` : ''}${esc(siteName(x.last.site))}`, { a: 'edit', data: `data-id="${x.last.id}"`, tick: true, pressed: false })]);
     else if (x.dd <= 0 && n >= 0) list.push([false, item(x.dd < 0 ? `${name} from ${dayName(x.due)}` : `${name} due today`, `${esc(x.amount)}, ${esc(x.site)}`, { a: 'inj', data: `data-med="${x.m.id}"`, go: 'Log' })]);
   }
+  const dueNow = n >= 0 && shots.some(x => !x.today && x.dd <= 0);
   if (backupDue()) list.push([false, item('Back up your journal', s.lastBackup ? `Last one ${U.rel(s.lastBackup)}` : 'It only lives on this phone', { a: 'backup', go: 'Back up' })]);
   else if (s.askBackup !== false && shotLately() && s.lastBackup === t) list.push([true, item('Backup', 'Saved today', { href: '#settings', tick: true, pressed: false })]);
   const pills = pillMeds(), tod = L('pill').filter(r => r.date === t), taken = m => tod.filter(r => r.medId === m.id);
@@ -145,7 +148,7 @@ export function vToday() {
   const away = awayCard();
   return `${hero}<div class="wrap">${lowNote()}${away}
     ${U.lateNight() ? `<div style="margin-top:18px">${item(`Still ${weekday(t)}`, `Until 4 am, what you log counts for ${weekday(t)}`, { a: 'startday', go: `Start ${weekday(U.calendarDay())}`, cls: 'first' })}</div>` : ''}
-    ${group('Today', `<span>${done === list.length ? 'All done' : `${done} of ${list.length} done`}</span>`, [...list.map(x => x[1]), more, missed && !away ? `<button class="it lnk first" data-a="pillday">Yesterday: ${U.plural(missed, 'pill')} not ticked</button>` : ''])}
+    ${group('Today', `<span>${done === list.length ? 'All done' : `${done} of ${list.length} done`}</span>`, [...list.map(x => x[1]), spotRow(), more, dueNow ? '<a class="lnk in" href="#shot">Supplies and steps for your shot</a>' : '', missed && !away ? `<button class="it lnk first" data-a="pillday">Yesterday: ${U.plural(missed, 'pill')} not ticked</button>` : ''])}
     ${group('Ready for you', '', news)}
     ${group('Goals', '<a class="lnk" href="#goals">See all</a>', goalRows(tick))}
     ${group('Worth a look', '', al)}
@@ -156,7 +159,7 @@ export function vToday() {
 }
 
 // ---------- journal ----------
-const JT = [['all', 'All'], ['injection', 'Shots'], ['checkin', 'Check-ins'], ['weekly', 'Body'], ['photo', 'Photos'], ['lab', 'Labs'], ['appt', 'Visits'], ['first', 'Firsts'], ['letter', 'Letters'], ['voice', 'Voice'], ['hair', 'Hair removal'], ['light', 'Red light'], ['size', 'Sizes'], ['paper', 'Name and IDs'], ['person', 'Who knows'], ['regimen', 'Dose']];
+export const JT = [['all', 'All'], ['injection', 'Shots'], ['checkin', 'Check-ins'], ['weekly', 'Body'], ['photo', 'Photos'], ['lab', 'Labs'], ['appt', 'Visits'], ['first', 'Firsts'], ['letter', 'Letters'], ['voice', 'Voice'], ['hair', 'Hair removal'], ['light', 'Red light'], ['size', 'Sizes'], ['paper', 'Name and IDs'], ['person', 'Who knows'], ['regimen', 'Dose']];
 const PAGE = { first: 'milestones', letter: 'milestones', voice: 'voice', hair: 'hair', light: 'regrow', size: 'sizes', paper: 'papers', person: 'people' }; // filters that go when their page is hidden
 function entry(r) {
   const s = S.set;
@@ -185,18 +188,27 @@ function entry(r) {
 // Everything written in an entry, for searching.
 function words(r) {
   const s = S.set, m = med(r.medId), at = (l, o) => (l || []).filter(x => o?.[x.k] != null).map(x => x.l);
-  return [U.fmt(r.date, { long: 1, year: 1, wd: 'long' }), U.fmt(r.date), JT.find(x => x[0] === r.type)?.[1], { injection: 'shot injection', checkin: 'check-in', weekly: 'body check', photo: 'photo', lab: 'lab results', appt: 'appointment visit', first: 'first', letter: 'letter to yourself', regimen: 'dose set', voice: 'voice recording', hair: 'hair removal', light: 'red light therapy hair regrowth', size: 'size', paper: 'name and id change paperwork', person: 'told who knows coming out' }[r.type], m?.name, r.site && siteName(r.site), r.doseMg != null && `${r.doseMg} mg`, r.dose != null && `${r.dose} mg`,
+  return [U.fmt(r.date, { long: 1, year: 1, wd: 'long' }), U.fmt(r.date), JT.find(x => x[0] === r.type)?.[1], { injection: 'shot injection', checkin: 'check-in', weekly: 'body check', photo: 'photo', lab: 'lab results', appt: 'appointment visit', first: 'first', letter: 'letter to yourself', regimen: 'dose set', voice: 'voice recording', hair: 'hair removal', light: 'red light therapy hair regrowth', size: 'size', paper: 'name and id change paperwork', person: 'told who knows coming out' }[r.type], m?.name, r.site && `${siteName(r.site)} ${siteLong(r.site)}`, r.doseMg != null && `${r.doseMg} mg`, r.dose != null && `${r.dose} mg`,
     r.type === 'letter' && r.seen && r.text, r.notes, r.note, r.win, r.title, r.kind, r.provider, r.pose && poseName(r.pose), r.timing, r.method, r.who, r.item, r.size, ...(r.type === 'hair' ? r.where || [] : []), ...(r.symptoms || []), ...(r.reactions || []), ...at(s.labs, r.vals), ...s.areas.filter(a => r.areas?.[a.k]?.lvl > 0 || r.areas?.[a.k]?.note).flatMap(a => [a.l, r.areas[a.k].note])].filter(Boolean).join(' ').toLowerCase();
 }
 export function vJournal() {
-  const f = S.ui.jf || 'all', [list, note] = journalList();
+  const f = S.ui.jf || 'all', month = showMonth(), [list, note] = month ? [] : journalList();
+  const seg = `<div class="seg" style="margin-top:12px">${[['list', 'List'], ['month', 'Month']].map(([k, l]) => `<button type="button" class="${month === (k === 'month') ? 'on' : ''}" aria-pressed="${month === (k === 'month')}" data-a="jview" data-f="${k}">${l}</button>`).join('')}</div>`;
+  if (month) return `${top('Journal', '', '<button class="btn sm" data-a="add">Add</button>')}<div class="wrap">${seg}${monthView()}</div>`;
   return `${top('Journal', '', '<button class="btn sm" data-a="add">Add</button>')}
-    <div class="wrap"><label class="f" style="margin-top:8px"><input type="search" id="jq" value="${esc(S.ui.jq || '')}" placeholder="Search your journal" aria-label="Search your journal" autocomplete="off" enterkeyhint="search"></label>
+    <div class="wrap">${seg}<label class="f" style="margin-top:12px"><input type="search" id="jq" value="${esc(S.ui.jq || '')}" placeholder="Search your journal" aria-label="Search your journal" autocomplete="off" enterkeyhint="search"></label>
     <div class="scroll chips" style="margin-top:12px">${JT.filter(x => shown(PAGE[x[0]])).map(([k, l]) => `<button class="chip ${k === f ? 'on' : ''}" aria-pressed="${k === f}" data-a="jf" data-f="${k}">${l}</button>`).join('')}</div>
     <p class="hint" id="jn" role="status">${note}</p><div id="jlist">${list}</div></div>`;
 }
 // For putting a day in order: the entry's own time, or when it was saved if that was the same day.
 const when = r => `${r.date} ${r.time || (r.at ? U.savedAt(r.at, r.date) : '')} ${r.at || 0}`;
+// One day, with everything on it.
+export function dayHtml(date, rs, empty = '') {
+  const all = rs.map(r => [when(r), r]).sort((a, b) => b[0] < a[0] ? -1 : 1).map(x => x[1]), ph = all.filter(r => r.type === 'photo'), n = U.diff(S.set.startDate, date);
+  return `<section class="day"><header><b>${U.fmt(date, { wd: 1 })}</b><span class="sm mut">${n >= 0 ? `Day ${n + 1}` : `${U.plural(-n, 'day')} before`}</span></header>
+        ${all.filter(r => r.type !== 'photo').map(entry).join('')}
+        ${ph.length ? `<a class="it ent" href="#photos"><span class="ic">${ICON.photo}</span><span class="grow"><b>${U.plural(ph.length, 'photo')}</b><span class="thumbs">${ph.slice(0, 5).map(p => `<img src="${p.thumb}" alt="${esc(poseName(p.pose))}">`).join('')}</span></span></a>` : ''}${all.length ? '' : empty}</section>`;
+}
 // The entries that match, and how many there are when you're searching.
 export function journalList() {
   const f = S.ui.jf || 'all', lim = S.ui.jlim || 60, q = (S.ui.jq || '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -205,13 +217,7 @@ export function journalList() {
   const days = [];
   for (const r of recs) { if (!days.length || days.at(-1).date !== r.date) days.push({ date: r.date, rs: [] }); days.at(-1).rs.push(r); }
   const shown = days.slice(0, lim);
-  return [`${shown.length ? shown.map(d => {
-      const ph = d.rs.filter(r => r.type === 'photo'), rest = d.rs.filter(r => r.type !== 'photo');
-      const n = U.diff(S.set.startDate, d.date);
-      return `<section class="day"><header><b>${U.fmt(d.date, { wd: 1 })}</b><span class="sm mut">${n >= 0 ? `Day ${n + 1}` : `${U.plural(-n, 'day')} before`}</span></header>
-        ${rest.map(entry).join('')}
-        ${ph.length ? `<a class="it ent" href="#photos"><span class="ic">${ICON.photo}</span><span class="grow"><b>${U.plural(ph.length, 'photo')}</b><span class="thumbs">${ph.slice(0, 5).map(p => `<img src="${p.thumb}" alt="${esc(poseName(p.pose))}">`).join('')}</span></span></a>` : ''}</section>`;
-    }).join('') : `<p class="empty">${q.length ? `Nothing matches “${esc(S.ui.jq.trim())}”${f === 'all' ? '' : ' in this list'}.` : S.recs.some(r => types.includes(r.type) && happened(r)) ? 'Nothing of this kind yet.' : 'Nothing here yet. Tap Add to log your first entry.'}</p>`}
+  return [`${shown.length ? shown.map(d => dayHtml(d.date, d.rs)).join('') : `<p class="empty">${q.length ? `Nothing matches “${esc(S.ui.jq.trim())}”${f === 'all' ? '' : ' in this list'}.` : S.recs.some(r => types.includes(r.type) && happened(r)) ? 'Nothing of this kind yet.' : 'Nothing here yet. Tap Add to log your first entry.'}</p>`}
     ${days.length > lim ? `<button class="btn soft wide" style="margin-top:20px" data-a="jmore">Show older</button>` : ''}`, q.length && recs.length ? `${recs.length === 1 ? '1 entry' : `${recs.length} entries`} found` : ''];
 }
 

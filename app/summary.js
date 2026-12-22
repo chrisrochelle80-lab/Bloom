@@ -1,6 +1,6 @@
 // The summary for appointments: on screen, as text, and as a PDF.
 import * as U from './util.js';
-import { S, L, F, med, injMeds, pillMeds, vol, doseOn, nextChange, onSchedule, adherence, top, freqText, siteName, LEVELS, wu, lu, sinceShot, rated, shareOrDownload } from './core.js';
+import { S, L, F, med, injMeds, pillMeds, vol, doseOn, nextChange, onSchedule, adherence, top, freqText, siteLong, LEVELS, wu, lu, sinceShot, rated, shareOrDownload } from './core.js';
 import { measuresAll, rolling } from './views.js';
 import { makePdf, wrap, width } from './pdf.js';
 import { roomy } from './charts.js';
@@ -37,7 +37,7 @@ function buildSummary(k) {
   if (inj.length) {
     const { ok, n } = onSchedule(inj), pain = U.avg(inj.map(r => r.pain).filter(v => v != null));
     const re = {}; inj.forEach(r => (r.reactions || []).forEach(x => re[x] = (re[x] || 0) + 1));
-    secs.push({ h: 'Injections', rows: [['Logged', `${inj.length}, latest ${Y(inj.at(-1).date)}`], ['On schedule', n ? `${ok} of ${n} intervals` : 'One so far'], ['Sites', [...new Set(inj.map(r => siteName(r.site)).filter(Boolean))].join(', ') || 'Not noted'], ['Average pain', pain != null ? `${U.r1(pain)} of 5` : 'Not noted'], ['Reactions', Object.entries(re).map(([k, v]) => v > 1 ? `${k} (${v} times)` : k).join(', ') || 'None noted']] });
+    secs.push({ h: 'Injections', rows: [['Logged', `${inj.length}, latest ${Y(inj.at(-1).date)}`], ['On schedule', n ? `${ok} of ${n} intervals` : 'One so far'], ['Sites', [...new Set(inj.map(r => siteLong(r.site)).filter(Boolean))].join(', ') || 'Not noted'], ['Average pain', pain != null ? `${U.r1(pain)} of 5` : 'Not noted'], ['Reactions', Object.entries(re).map(([k, v]) => v > 1 ? `${k} (${v} times)` : k).join(', ') || 'None noted']] });
   }
   const pills = pillMeds().filter(m => m.slots.length).map(m => { const a = adherence(m, from, t); return a && [m.name, [a.due && `${a.got} of ${a.due} doses ticked (${a.pct}%)`, a.off && `${U.plural(a.off, 'day')} with nothing logged${a.due ? ', left out' : ''}`].filter(Boolean).join('. ')]; }).filter(Boolean);
   if (pills.length) secs.push({ h: 'Pills', rows: pills });
