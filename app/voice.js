@@ -2,14 +2,15 @@
 // The sound is kept in the "blobs" store beside photos, under the entry's id.
 import { DB } from './db.js';
 import * as U from './util.js';
-import { S, L, F, item, top, after, commit, sheet, toast, rerender, blobUrl, shareOrDownload } from './core.js';
+import { S, L, F, item, top, after, commit, find, shown, sheet, toast, rerender, blobUrl, shareOrDownload } from './core.js';
+import { pitchOf } from './pitch.js';
 const { $, $$, esc } = U;
 
 // Written for this: short and long sentences, a question, a list and an exclamation, about 25 seconds.
 const PASSAGE = 'On quiet mornings I open the window and let the light in. The kettle hums, the street wakes up, and somebody\'s dog has plenty to say about it. Have you ever noticed how your voice sounds before anyone else has heard it? I love that moment! Then I pour the tea, choose something good to wear, and say good morning out loud, just to me.';
 const LIMIT = 180, BIG = 30 * 1048576;
 const clock = s => { const n = Math.round(s || 0); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
-export const voiceWords = r => r.dur ? clock(r.dur) : '';
+export const voiceWords = r => [r.dur && clock(r.dur), r.hz && `${r.hz} Hz`].filter(Boolean).join(', ');
 
 // ---------- playing ----------
 // One player for everything, so two recordings never talk over each other.
@@ -40,6 +41,36 @@ document.addEventListener('visibilitychange', () => document.hidden && on && sto
 const play = (id, label) => `<button type="button" class="pl" data-a="vplay" data-id="${esc(id)}" data-voice="${esc(id)}" data-l="${esc(label)}" aria-label="Play ${esc(label)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="go1" d="M8 5.5v13l11-6.5z"/><path class="go2" d="M7 7h10v10H7z"/></svg></button>`;
 const said = r => `recording from ${U.fmt(r.date, { long: 1, year: 1 })}`;
 
+// ---------- pitch ----------
+// Recordings made before Bloom measured pitch, or whose measuring was cut short, are caught up here.
+let busy = false; const gaveUp = new Set();
+const waiting = r => r.hz == null && !gaveUp.has(r.id);
+async function catchUp() {
+  if (busy) return; busy = true;
+  let n = 0;
+  for (const r of L('voice').filter(waiting)) {
+    try {
+      const b = await DB.get('blobs', r.id), p = b && await pitchOf(b.buf);
+      if (p) await commit(() => { const now = find(r.id); return now && { put: [{ ...now, ...p }] }; }); else gaveUp.add(r.id);
+    } catch (e) { console.warn(e); gaveUp.add(r.id); }
+    n++;
+  }
+  busy = false;
+  if (n && location.hash === '#voice' && !$('#sheet').open) rerender();
+}
+function pitchSec(a, b, all) {
+  const last = all[0], day = r => U.fmt(r.date), two = a?.hz && b?.hz && a.id !== b.id, one = !two && all.find(r => r.hz), by = two && b.hz - a.hz;
+  const head = two ? `<p class="bigsize">${a.hz} to ${b.hz} Hz</p><p>${Math.abs(by) <= 5 ? 'About the same' : `${by > 0 ? 'Up' : 'Down'} ${Math.abs(by)} Hz`} from ${day(a)} to ${day(b)}.</p>`
+    : one ? `<p class="bigsize">${one.hz} Hz</p><p>On ${day(one)}, mostly between ${one.hzLo} and ${one.hzHi} Hz.</p>`
+      : all.some(waiting) ? '<p role="status">Working it out…</p>' : '<p>Bloom couldn\'t tell your pitch this time. Read the whole text next time, somewhere quiet.</p>';
+  return `<section class="sec"><h2>Pitch</h2>${head}${(two || one) && last.hz === 0 ? '<p class="hint">Your latest one was too short or noisy to measure.</p>' : ''}
+    <details><summary class="lnk">What this number means</summary><p>Pitch is how high or low your voice is, in vibrations a second (Hz). Voices from about 150 to 185 Hz can be heard as a man's or a woman's.</p>
+      <p style="margin-top:8px">It's only part of the picture. How bright or deep a voice sounds matters too, and so does its melody, so yours can change a lot while this number stays put.</p>
+      <p style="margin-top:8px">Estrogen doesn't raise your pitch, but practice can. Stop if your throat hurts or you get hoarse. A speech therapist can show you how to do it safely.</p>
+      <p style="margin-top:8px">A voice is often lower in the morning, so record at about the same time of day.</p></details>
+    ${all.filter(r => r.hz).length > 1 ? '<button class="lnk" data-a="trend" data-f="pitch">See it in Trends</button>' : ''}</section>`;
+}
+
 // ---------- screens ----------
 export function vVoice() {
   const all = L('voice'), old = [...all].reverse(), c = S.ui.vc ||= {}, has = id => all.some(r => r.id === id);
@@ -47,19 +78,21 @@ export function vVoice() {
   const a = has(c.a) ? c.a : old.find(r => r.id !== c.b)?.id, b = has(c.b) && c.b !== a ? c.b : all.find(r => r.id !== a)?.id, two = { a, b };
   after(async () => {
     $$('[data-vc]').forEach(s => { s.onchange = () => { stopVoice(); c[s.dataset.vc] = s.value; rerender(); }; }); paint();
+    if (all.some(waiting)) catchUp();
     for (const id of new Set([a, b, ...all.slice(0, 12).map(r => r.id)])) if (id) await blobUrl(id).catch(console.warn);
   });
   const pick = (k, l) => { const r = all.find(x => x.id === two[k]); return `<div class="vs"><label class="f"><span>${l}</span><select data-vc="${k}">${old.map(x => `<option value="${x.id}" ${x.id === two[k] ? 'selected' : ''}>${U.fmt(x.date)}, ${U.dayLabel(S.set.startDate, x.date).toLowerCase()}</option>`).join('')}</select></label>${play(r.id, `${l.toLowerCase()}, ${said(r)}`)}</div>`; };
   return `${top('Voice', 'more', all.length ? '<button class="btn sm" data-a="voiceadd">Record</button>' : '')}<div class="wrap">
     ${all.length ? '' : `<p style="margin-top:4px">You hear your voice every day, so it's hard to notice it change. Record the same few sentences once a month, then play them side by side.</p><p style="margin-top:10px">Start now, even if you don't like how it sounds. It's the one recording you can't make later.</p><button class="btn wide" style="margin-top:18px" data-a="voiceadd">Make your first recording</button>`}
     ${all.length > 1 ? `<section class="sec"><h2>Then and now</h2><div class="vsg">${pick('a', 'Then')}${pick('b', 'Now')}</div><button class="btn soft wide" style="margin-top:14px" data-a="vboth" data-id="${a}" data-b="${b}">Play one after the other</button></section>` : ''}
+    ${all.length ? pitchSec(all.find(r => r.id === a), all.find(r => r.id === b), all) : ''}
     ${all.length ? `<section class="sec"><h2>All recordings</h2>${all.map(r => `<div class="it">${play(r.id, said(r))}<button class="plain grow" data-a="edit" data-id="${r.id}"><b>${U.fmt(r.date, { wd: 1, year: 1 })}</b><small>${[U.dayLabel(S.set.startDate, r.date), voiceWords(r), r.note && esc(r.note)].filter(Boolean).join(', ')}</small></button></div>`).join('')}</section>` : ''}
     <p class="hint" style="margin-top:20px">Recordings stay on this phone and go into your backups.</p>
-    <button class="lnk" data-a="voicegoal">Set a practice goal</button></div>`;
+    ${shown('goals') ? '<button class="lnk" data-a="voicegoal">Set a practice goal</button>' : ''}</div>`;
 }
 // Once there's a first one: a nudge each month, which fades if you'd rather stop.
 export function voiceRows() {
-  const l = L('voice')[0], n = l && U.diff(l.date, U.today());
+  const l = shown('voice') && L('voice')[0], n = l && U.diff(l.date, U.today());
   return l && n >= 30 && n <= 90 ? [item('Voice recording', `Last one ${U.rel(l.date)}`, { a: 'voiceadd', go: 'Record' })] : [];
 }
 
@@ -95,8 +128,8 @@ export function voiceForm(rec, kept) {
     ${F.area('note', 'Notes', '', 'placeholder="What you\'re working on, or how it felt"')}`, async fd => {
     if (tape) { await halt(); }
     if (!got) { toast('Record something first, or pick a file'); return false; }
-    const nid = U.uid();
-    await commit({ put: [{ type: 'voice', id: nid, date: fd.get('date'), dur: U.r1(got.dur), note: fd.get('note').trim() }], putBlobs: [{ id: nid, mime: got.mime, buf: got.buf }] });
+    const nid = U.uid(), g = got; await Promise.race([g.wait, new Promise(r => setTimeout(r, 4000))]); // the pitch is usually ready by now
+    await commit({ put: [{ type: 'voice', id: nid, date: fd.get('date'), dur: U.r1(g.dur), ...g.tone, note: fd.get('note').trim() }], putBlobs: [{ id: nid, mime: g.mime, buf: g.buf }] });
     finish(true); if (L('voice').length === 1) toast('Saved. This is your "before".', null, null, 3500); else { S.ui.vc = {}; toast('Recording saved'); }
     rerender();
   }, {
@@ -104,13 +137,16 @@ export function voiceForm(rec, kept) {
     undo: () => { const keep = got; return keep && (() => voiceForm(null, keep)); },
     init: (f, d) => {
       const say = m => { $('#vmsg', f).textContent = m || ''; $('#vmsg', f).hidden = !m; };
-      const show = () => { $('#vrec', f).hidden = !!got || !canRecord(); $('#vgot', f).hidden = !got; $('#vlib', f).hidden = !!got; if (got) $('#vlen', f).textContent = got.dur ? clock(got.dur) : ''; $('#vtime', f).textContent = '0:00'; };
+      const show = () => { $('#vrec', f).hidden = !!got || !canRecord(); $('#vgot', f).hidden = !got; $('#vlib', f).hidden = !!got; tell(); $('#vtime', f).textContent = '0:00'; };
+      const tell = () => { if (got) $('#vlen', f).textContent = [[got.dur && clock(got.dur), got.tone?.hz && `about ${got.tone.hz} Hz`].filter(Boolean).join(', '), got.file && 'Check the date below'].filter(Boolean).join('. '); };
       const face = (live, w) => { $('#vrec', f).classList.toggle('live', live); $('#vgo', f).setAttribute('aria-label', live ? 'Stop recording' : 'Start recording'); $('#vstat', f).textContent = w; };
-      const take = async (buf, mime, dur) => {
+      const take = async (buf, mime, dur, file) => {
         const url = URL.createObjectURL(new Blob([buf], { type: mime }));
         const secs = dur ?? await measure(url);
         if (over || secs == null) { URL.revokeObjectURL(url); return false; }
-        got = { buf, mime, dur: secs, url }; own.set(id, got); show(); return true;
+        const mine = got = { buf, mime, dur: secs, url, file }; own.set(id, got); show();
+        mine.wait = pitchOf(buf).then(p => { mine.tone = p; if (got === mine && !over) tell(); }, console.warn);
+        return true;
       };
       const free = () => { clearInterval(tick); mic?.getTracks().forEach(x => x.stop()); mic = null; tape = null; asked = false; };
       async function start() {
@@ -150,8 +186,8 @@ export function voiceForm(rec, kept) {
       $('#vfile', f).onchange = async e => {
         const file = e.target.files[0]; e.target.value = ''; if (!file) return; say('');
         if (file.size > BIG) { say('That file is very big. Pick a recording under about 20 minutes.'); return; }
-        if (!await take(await file.arrayBuffer(), plain(file.type))) { if (!over) say("iPhone can't play that file, so it wasn't added."); return; }
-        const day = file.lastModified ? U.ymd(new Date(file.lastModified)) : t; f.date.value = day <= t ? day : t; $('#vlen', f).textContent = [got.dur ? clock(got.dur) : '', 'Check the date below'].filter(Boolean).join('. ');
+        if (!await take(await file.arrayBuffer(), plain(file.type), null, true)) { if (!over) say("iPhone can't play that file, so it wasn't added."); return; }
+        const day = file.lastModified ? U.ymd(new Date(file.lastModified)) : t; f.date.value = day <= t ? day : t;
       };
       show();
     }
@@ -160,7 +196,7 @@ export function voiceForm(rec, kept) {
 let halt = async () => { }, finish = () => { };
 const EXT = { 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/mpeg': 'mp3', 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav' };
 function voiceView(r) {
-  sheet(U.fmt(r.date, { wd: 1, year: 1 }), `<div class="it first">${play(r.id, said(r))}<span class="grow"><b>${U.dayLabel(S.set.startDate, r.date)}</b><small>${voiceWords(r)}</small></span></div>
+  sheet(U.fmt(r.date, { wd: 1, year: 1 }), `<div class="it first">${play(r.id, said(r))}<span class="grow"><b>${U.dayLabel(S.set.startDate, r.date)}</b><small>${voiceWords(r)}${r.hz ? `, mostly ${r.hzLo} to ${r.hzHi} Hz` : ''}</small></span></div>
     ${F.date('date', 'Recorded on', r.date, `required max="${U.today()}"`)}${F.area('note', 'Notes', r.note)}<button type="button" class="btn soft wide" id="vsave">Save a copy</button>`, async fd => {
     await commit({ put: [{ ...r, date: fd.get('date'), note: fd.get('note').trim() }] }); rerender(); toast('Saved');
   }, {

@@ -55,6 +55,9 @@ export function vRecap() {
     days && line('Check-ins', `Out of ${U.diff(m.from, m.date)} days`, days)
   ].filter(Boolean);
 
+  const told = L('person').filter(r => r.state === 'knows' && inM(r)).length;
+  const life = [...L('paper').filter(r => r.state === 'done' && inM(r)).reverse().map(r => line(esc(r.title), `Done ${U.fmt(r.date)}`, '')), told && line('People you told', '', told)].filter(Boolean);
+
   // Goals that were on during the month: where a number stood at the end of it, and how often something was done.
   const gs = L('goal').filter(g => g.date < m.date && !g.paused && !(g.reached && g.reached < m.from)), gm = gs.length ? goalMetrics() : [];
   const goals = gs.reverse().map(g => {
@@ -75,7 +78,7 @@ export function vRecap() {
   ].filter(Boolean) : [];
   const group = (h, rows) => rows.length ? `<section class="sec"><h2>${h}</h2>${rows.join('')}</section>` : '';
   const parts = [photoSec, sec('Mind and mood', [mood, ...others].filter(Boolean), `Your first few check-ins, then your latest few up to ${U.fmt(end)}.${mind.some(q => !moved(q) && q !== mood) ? ' Anything not listed stayed about the same.' : ''}`),
-    sec('Body', nums.filter(q => q.x.g === 'Body')), sec('Shape', nums.filter(q => q.x.g === 'Shape')), sec('Labs', nums.filter(q => q.x.g === 'Labs')), sec('Dose', nums.filter(q => q.x.g === 'Dose')), changes, group('Your voice', voice), moments, group('Your goals', goals), group('Your routine', routine), group('From you', letters)].join('');
+    sec('Body', nums.filter(q => q.x.g === 'Body')), sec('Shape', nums.filter(q => q.x.g === 'Shape')), sec('Labs', nums.filter(q => q.x.g === 'Labs')), sec('Dose', nums.filter(q => q.x.g === 'Dose')), changes, group('Your voice', voice), moments, group('Your goals', goals), group('Your routine', routine), group('Your life', life), group('From you', letters)].join('');
 
   return `${top(recapTitle(m.k), 'milestones')}
     <div class="wrap"><p class="mut" style="margin-top:4px">${U.fmt(m.from)} to ${U.fmt(end, { year: 1 })}, and how it compares with when you started.</p>

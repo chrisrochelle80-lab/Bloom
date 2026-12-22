@@ -2,7 +2,7 @@
 // to do once (once). Numbers are read from what's logged anyway, and habits count what was done, never
 // what was missed.
 import * as U from './util.js';
-import { S, L, F, ICON, item, top, lu, find, commit, put, sheet, toast, rerender, closeSheet } from './core.js';
+import { S, L, F, ICON, shown, item, top, lu, find, commit, put, sheet, toast, rerender, closeSheet } from './core.js';
 import { measuresAll, show } from './views.js';
 import { deleter, firstForm } from './forms.js';
 const { $, $$, esc } = U;
@@ -49,6 +49,7 @@ const bar = p => p.cur == null ? '' : `<span class="pb"><i style="width:${Math.r
 // ---------- on Today ----------
 // Habits until this week's count is met, and plans whose day is near.
 export function goalRows(tick) {
+  if (!shown('goals')) return [];
   const t = U.today();
   return L('goal').filter(g => !g.paused).reverse().map(g => {
     if (g.kind === 'habit') {
@@ -60,7 +61,7 @@ export function goalRows(tick) {
   }).filter(Boolean);
 }
 export function goalsMet() {
-  const gs = L('goal').filter(g => g.kind === 'num' && live(g)); if (!gs.length) return [];
+  const gs = L('goal').filter(g => g.kind === 'num' && live(g)); if (!gs.length || !shown('goals')) return [];
   const list = goalMetrics();
   return gs.map(g => [g, progress(g, list)]).filter(q => q[1].there).map(([g, p]) => item('You reached a goal', esc(goalName(g, p.x)), { a: 'goal', data: `data-id="${g.id}"`, go: 'Open' }));
 }
@@ -133,7 +134,7 @@ export function goalForm(rec, kind, pre = {}) {
       $('#gtip', f).textContent = [ok && at && `With ${held} at ${inch(at)}, that's ${solved} of ${inch(solve(v))}.`, ok && p.cur != null && Math.abs(v - p.cur) > .1 ? "That's a big change for one goal." : '', 'Shape changes over years, so a step of 0.02 to 0.05 is a good first goal.', /hips$/.test(x.k) && 'Fuller hips bring it down too.'].filter(Boolean).join(' ');
       return;
     }
-    $('#gtip', f).textContent = pace > most ? `That's about ${U.r1(pace)} ${x.unit} a week. ${x.unit === 'kg' ? 'Half a kilo to one' : 'One to two pounds'} a week is a steadier pace, so a later date may be kinder.`
+    $('#gtip', f).textContent = x.k === 'pitch' ? 'Go up in small steps, and stop if your throat hurts. Weekly practice is a kinder goal than a number for most people.' : pace > most ? `That's about ${U.r1(pace)} ${x.unit} a week. ${x.unit === 'kg' ? 'Half a kilo to one' : 'One to two pounds'} a week is a steadier pace, so a later date may be kinder.`
       : /^(weight|m:)/.test(x.k) ? 'Your medications can change your weight and shape too, so check this goal with your provider. Give it a few months, since shape often changes before the number does.' : '';
   };
   sheet(isNew ? KINDS[kind] : 'Edit goal', body, async (fd, f) => {

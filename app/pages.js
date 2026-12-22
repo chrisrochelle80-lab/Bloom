@@ -6,24 +6,39 @@ import { tidy } from './backup.js';
 import { DATA_VERSION } from './migrate.js';
 import { flower } from './views.js';
 import {
-  S, L, F, ICON, item, cap, find, med, injMeds, pillMeds, vol, doseOn, nextChange, regimens, nextDue, dosesLeft, pillDaysLeft, vials, expired, onSchedule, adherence, reschedule, milestones, top, after, sheet, toast,
+  S, L, F, ICON, shown, item, cap, find, med, injMeds, pillMeds, vol, doseOn, nextChange, regimens, nextDue, dosesLeft, pillDaysLeft, vials, expired, onSchedule, adherence, reschedule, milestones, top, after, sheet, toast,
   commit, saveSet, saveFailed, rerender, DEF, INJ_NAMES, FREQ, SLOTS, WD, weekly, freqText, nextDueDay, LEVELS, wu, lu, shareOrDownload, sinceShot, clearDraft, monthMarks, recapTitle, arrivals, arrived, unread
 } from './core.js';
 import { labsDue, labNext, hairNext } from './care.js';
 import { lightWeek } from './regrow.js';
+import { paperStatus, peopleStatus } from './papers.js';
 const { $, $$, esc } = U;
 
+const GROUPS = [
+  ['Your care', [['meds', 'Medications'], ['labs', 'Lab results'], ['appts', 'Appointments and questions'], ['summary', 'Summary for your doctor'], ['signs', 'When to get help']]],
+  ['Your changes', [['goals', 'Goals'], ['milestones', 'Milestones, recaps and letters'], ['voice', 'Voice recordings'], ['hair', 'Hair removal'], ['regrow', 'Hair regrowth'], ['sizes', 'Sizes']]],
+  ['Your life', [['papers', 'Name and ID changes'], ['people', 'Who knows']]],
+  ['Bloom', [['health', 'Apple Health'], ['reminders', 'Reminders'], ['settings', 'Settings and backup']]]
+];
+const FIXED = ['meds', 'labs', 'appts', 'summary', 'signs', 'reminders', 'settings']; // these always show
 export function vMore() {
   const st = moreStatus(), dot = c => `<span class="dot ${c || 'off'}" role="img" aria-label="${DOTL[c] || ''}" ${c ? '' : 'aria-hidden="true"'}></span>`;
-  const groups = [
-    ['Your care', [['meds', 'Medications'], ['labs', 'Lab results'], ['appts', 'Appointments and questions'], ['summary', 'Summary for your doctor'], ['signs', 'When to get help']]],
-    ['Your changes', [['goals', 'Goals'], ['milestones', 'Milestones, recaps and letters'], ['voice', 'Voice recordings'], ['hair', 'Hair removal'], ['regrow', 'Hair regrowth'], ['sizes', 'Sizes']]],
-    ['Bloom', [['health', 'Apple Health'], ['reminders', 'Reminders'], ['settings', 'Settings and backup']]]
-  ];
+  const groups = GROUPS.map(([g, l]) => [g, l.filter(([h]) => shown(h))]).filter(g => g[1].length), gone = (S.set.hide || []).length;
   return `${top('More')}<div class="wrap"><label class="it chev first">${dot()}<span class="grow"><b>Import a file</b><small>Labs or medications Claude prepared for you</small></span><input type="file" accept=".json,application/json" id="importfile" class="vh"></label>
     ${groups.map(([g, items]) => `<section class="sec"><h2>${g}</h2>${items.map(([h, t]) => item(t, st[h] ? esc(st[h][1]) : '', { href: '#' + h, pre: dot(st[h]?.[0]), cls: 'chev' })).join('')}</section>`).join('')}
+    <button class="lnk" style="margin-top:10px" data-a="pages">Choose what shows here${gone ? ` (${gone} hidden)` : ''}</button>
     <p class="xs mut legend" style="margin-top:16px">${dot('g')} Up to date ${dot('y')} Due soon ${dot('r')} Needs attention</p>
     <p class="xs mut" style="margin-top:10px">Everything is stored on this phone only. Bloom isn't able to send it anywhere.</p></div>`;
+}
+// Pages that aren't used can leave More. Their entries stay in the Journal and in backups.
+export function pagesForm() {
+  const can = GROUPS.map(([g, l]) => [g, l.filter(([h]) => !FIXED.includes(h))]).filter(g => g[1].length);
+  sheet('Choose your pages', `<p>Untick what you don't use. It also leaves Today and the Add list. Nothing you've logged is deleted, and you can bring a page back here.</p>
+    ${can.map(([g, l]) => `<fieldset><legend>${g}</legend>${l.map(([h, t]) => `<label class="row pick"><input type="checkbox" class="cb" name="pg" value="${h}" ${shown(h) ? 'checked' : ''}> <span>${t}</span></label>`).join('')}</fieldset>`).join('')}
+    <p class="hint">Your care, reminders and settings always show.</p>`, async fd => {
+    const on = fd.getAll('pg'), hide = can.flatMap(g => g[1].map(x => x[0])).filter(h => !on.includes(h));
+    await saveSet(d => { if (hide.length) d.hide = hide; else delete d.hide; }); S.ui.jf = 'all'; rerender(); toast('Saved');
+  });
 }
 const DOTL = { g: 'Up to date', y: 'Due soon', r: 'Needs attention' };
 // Status for each More item: [colour g|y|r, short text]. Items without data that ages get no colour.
@@ -50,7 +65,7 @@ function moreStatus() {
   if (h) out.health = [age(h.date, 2, 7), `Latest reading ${ago(h.date)}`];
   const gs = L('goal').filter(g => !g.reached && !g.paused).length;
   if (gs) out.goals = ['', `${gs} in progress`];
-  out.signs = ['', 'Warning signs, and what to do']; out.sizes = ['', 'Bra size, clothes and shoes'];
+  out.signs = ['', 'Warning signs, and who to call']; out.papers = ['', paperStatus()]; out.people = ['', peopleStatus()]; out.sizes = ['', 'Bra size, clothes and shoes'];
   const v = L('voice')[0], hr = hairNext().find(x => U.diff(x.date, t) <= 28), hl = L('hair')[0];
   if (v) out.voice = ['', `Last one ${ago(v.date)}`];
   if (hl) out.hair = ['', hr ? `Next around ${U.fmt(hr.date)}` : `Last session ${ago(hl.date)}`];
@@ -232,7 +247,7 @@ export function vSettings() {
       <label class="it chev"><span class="grow"><b>Import a file</b><small>Adds entries without touching what's here</small></span><input type="file" accept=".json,application/json" id="importfile" class="vh"></label></section>
     <section class="sec"><h2>Privacy</h2>${item('Passcode', s.pin ? 'On. Bloom locks when you leave it for 30 seconds.' : 'Off', { a: 'pin', go: s.pin ? 'Change' : 'Turn on' })}${s.pin ? '<button class="lnk" data-a="pinoff">Turn off passcode</button>' : ''}</section>
     <section class="sec"><h2>What you track</h2>
-      ${[['scales', 'Mood and mind scales'], ['symptoms', 'Symptoms'], ['areas', 'Body changes'], ['measures', 'Measurements']].map(([k, l]) => item(l, `${s[k].length} items`, { a: 'cust', data: `data-f="${k}"`, cls: 'chev' })).join('')}</section>
+      ${[['scales', 'Mood and mind scales'], ['symptoms', 'Symptoms'], ['areas', 'Body changes'], ['measures', 'Measurements']].map(([k, l]) => item(l, `${s[k].length} items`, { a: 'cust', data: `data-f="${k}"`, cls: 'chev' })).join('')}${item('Pages', s.hide?.length ? `${s.hide.length} hidden` : 'All of them show', { a: 'pages', cls: 'chev' })}</section>
     <section class="sec"><h2>You</h2>
       <form id="setf" class="stack">${F.text('name', 'Name', s.name)}${F.date('start', 'Start date', s.startDate, 'required')}${F.sel('units', 'Units', [['imperial', 'Pounds and inches'], ['metric', 'Kilograms and centimetres']], s.units)}
       <button class="btn soft wide">Save</button></form></section>

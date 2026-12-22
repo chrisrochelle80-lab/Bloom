@@ -6,9 +6,10 @@ import { goalForm, goalNew, goalView } from './goals.js';
 import { hairForm, sizeForm } from './care.js';
 import { voiceForm } from './voice.js';
 import { lightForm } from './regrow.js';
+import { paperForm, personForm } from './papers.js';
 import * as U from './util.js';
 import {
-  S, L, F, ICON, word, siteName, cap, find, med, injMeds, commit, put, saveSet, sheet, toast, rerender, vol, strength, suggestSite, activeVial, expired,
+  S, L, F, ICON, shown, word, siteName, cap, find, med, injMeds, commit, put, saveSet, sheet, toast, rerender, vol, strength, suggestSite, activeVial, expired,
   doseOn, nextChange, nextDue, planOn, sinceShot, startMoves, drafts, keepDraft, resumeWith, clearDraft, arrivals, arrived, unread, backupDue, monthMarks, item, reschedule, ALL_SITES, LEVELS, POSES, HAIR, poseName, FREQ, SLOTS, WD, weekly, freqKey, wu, lu, hasSpiro, blobUrl, photoFile, shareOrDownload, closeSheet
 } from './core.js';
 const { $, $$, esc } = U;
@@ -557,12 +558,12 @@ export function photoView(p) {
 
 // ---------- quick add ----------
 export function quickAdd() {
-  const items = [['inj', 'Shot', 'injection'], ['checkin', 'Check-in', 'checkin'], ['weekly', 'Body check', 'weekly'], ['shoot', 'Photos', 'photo'], ['lab', 'Lab results', 'lab'], ['appt', 'Appointment', 'appt'], ['question', 'Question for your provider', 'question'], ['first', 'A first worth keeping', 'first'], ['letter', 'A letter to yourself', 'letter'], ['goal', 'A goal', 'goal'], ['voice', 'Voice recording', 'voice'], ['hair', 'Hair removal', 'hair'], ['size', 'A size that fits', 'size']];
+  const items = [['inj', 'Shot', 'injection'], ['checkin', 'Check-in', 'checkin'], ['weekly', 'Body check', 'weekly'], ['shoot', 'Photos', 'photo'], ['lab', 'Lab results', 'lab'], ['appt', 'Appointment', 'appt'], ['question', 'Question for your provider', 'question'], ['first', 'A first worth keeping', 'first', 'milestones'], ['letter', 'A letter to yourself', 'letter', 'milestones'], ['goal', 'A goal', 'goal', 'goals'], ['voice', 'Voice recording', 'voice', 'voice'], ['hair', 'Hair removal', 'hair', 'hair'], ['size', 'A size that fits', 'size', 'sizes'], ['paper', 'A name or ID change', 'paper', 'papers'], ['person', 'Someone to tell, or who knows', 'person', 'people']].filter(x => shown(x[3]));
   sheet('Add', `<div>${items.map(([a, t, ic]) => `<button type="button" class="it chev" data-q="${a}"><span class="ic ${a === 'inj' ? 'cyc' : ''}">${ICON[ic]}</span><span class="grow"><b>${t}</b></span></button>`).join('')}</div>`, null, {
     init: f => f.addEventListener('click', e => {
       const b = e.target.closest('[data-q]'); if (!b) return;
       closeSheet();
-      ({ inj: () => injForm(), checkin: () => checkinForm(), weekly: () => weeklyForm(), shoot: () => shootForm(), lab: () => labForm(), appt: () => apptForm(), question: () => questionForm(), first: () => firstForm(), letter: () => letterForm(), goal: () => goalNew(), voice: () => voiceForm(), hair: () => hairForm(), size: () => sizeForm() })[b.dataset.q]();
+      ({ inj: () => injForm(), checkin: () => checkinForm(), weekly: () => weeklyForm(), shoot: () => shootForm(), lab: () => labForm(), appt: () => apptForm(), question: () => questionForm(), first: () => firstForm(), letter: () => letterForm(), goal: () => goalNew(), voice: () => voiceForm(), hair: () => hairForm(), size: () => sizeForm(), paper: () => paperForm(), person: () => personForm() })[b.dataset.q]();
     })
   });
 }
@@ -571,7 +572,7 @@ export function quickAdd() {
 const OPEN = {
   injection: d => injForm(find(d.id), d.med), letter: d => letterForm(find(d.id)), goal: d => goalForm(find(d.id), d.med), weekly: d => weeklyForm(find(d.id)), lab: d => labForm(find(d.id)),
   appt: d => apptForm(find(d.id)), question: d => questionForm(find(d.id)), first: d => firstForm(find(d.id)), vial: d => vialForm(find(d.id), d.med),
-  light: d => lightForm(find(d.id)), hair: d => hairForm(find(d.id)), size: d => sizeForm(find(d.id))
+  light: d => lightForm(find(d.id)), hair: d => hairForm(find(d.id)), size: d => sizeForm(find(d.id)), paper: d => paperForm(find(d.id)), person: d => personForm(find(d.id))
 };
 // A check-in belongs to its day, which may have been saved some other way or have passed since.
 OPEN.checkin = d => { const day = draftDate(d); checkinForm(find(d.id) || (day && (L('checkin').find(r => r.date === day) || blank(day)))); };
@@ -580,4 +581,4 @@ export function reopen(d) {
   resumeWith(d, () => OPEN[d.type](d));
 }
 
-export const FORMS = { injection: r => injForm(r), checkin: r => checkinForm(r), weekly: r => weeklyForm(r), lab: r => labForm(r), appt: r => apptForm(r), question: r => questionForm(r), first: r => firstForm(r), photo: r => photoView(r), vial: r => vialForm(r), regimen: r => regimenForm(r), letter: r => letterView(r), goal: r => goalView(r), voice: r => voiceForm(r), hair: r => hairForm(r), light: r => lightForm(r), size: r => sizeForm(r) };
+export const FORMS = { injection: r => injForm(r), checkin: r => checkinForm(r), weekly: r => weeklyForm(r), lab: r => labForm(r), appt: r => apptForm(r), question: r => questionForm(r), first: r => firstForm(r), photo: r => photoView(r), vial: r => vialForm(r), regimen: r => regimenForm(r), letter: r => letterView(r), goal: r => goalView(r), voice: r => voiceForm(r), hair: r => hairForm(r), light: r => lightForm(r), size: r => sizeForm(r), paper: r => paperForm(r), person: r => personForm(r) };

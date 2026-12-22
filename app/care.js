@@ -1,6 +1,6 @@
 // Looking after yourself: when to get help, when labs are due, hair removal, and sizes.
 import * as U from './util.js';
-import { S, L, F, item, top, after, lu, cap, siteName, injMeds, pillMeds, lastInj, doseOn, freqText, put, saveSet, sheet, toast, rerender } from './core.js';
+import { S, L, F, TALK, shown, item, top, after, lu, cap, siteName, injMeds, pillMeds, lastInj, doseOn, freqText, put, saveSet, sheet, toast, rerender } from './core.js';
 import { deleter, apptForm } from './forms.js';
 const { $, $$, esc } = U;
 
@@ -29,6 +29,7 @@ export function vSigns() {
       <a class="btn danger wide" href="tel:911">Call 911</a><p class="hint">Outside the US, call your local emergency number. Don't drive yourself.</p></section>
     <section class="sec"><h2>Get care today</h2><p class="hint">Call your provider or go to urgent care, even if you feel fine otherwise. If nobody can see you today, go to an emergency room.</p><ul class="signs">${list(TODAY)}</ul></section>
     <section class="sec"><h2>If your mood drops</h2><p>Call your provider if feeling low doesn't lift, or comes on hard after a change in dose. If you think about hurting yourself, call or text 988 in the US, any time.</p><a class="btn soft wide" style="margin-top:14px" href="tel:988">Call 988</a></section>
+    <section class="sec"><h2>Someone who gets it</h2><p>${TALK.name} is answered by trans people, for a bad day as much as a crisis. They won't call 911 or the police unless you ask them to.</p><a class="btn soft wide" style="margin-top:14px" href="tel:${TALK.tel}">Call ${TALK.name}</a><p class="hint">${TALK.show}, ${TALK.when}, though hours can change. In Canada, call ${TALK.canada}. If they're closed and it can't wait, call or text 988.</p></section>
     <section class="sec"><h2>What to tell them</h2><p>Everything you take. Some medicines can't be mixed with ones used in an emergency.</p>${meds.length ? meds.map(([b, s]) => `<div class="it"><span class="grow"><b>${esc(b)}</b><small>${esc(s)}</small></span></div>`).join('') : '<p class="empty">Add your medications and they\'ll be listed here.</p>'}</section>
     <section class="sec"><h2>Lowering your chances</h2><p>Don't smoke or vape nicotine. Get up and move on long trips. Before any surgery, tell the team what you take. Don't change a dose on your own.</p></section>
     <p class="xs mut" style="margin-top:24px">This isn't a full list, and it isn't medical advice. If something feels wrong, get help. You don't need to be sure.</p></div>`;
@@ -78,7 +79,7 @@ export function hairNext() {
   return Object.entries(by).map(([date, where]) => ({ date, where })).sort((a, b) => a.date.localeCompare(b.date));
 }
 export function hairRows() {
-  const t = U.today(); if (L('appt').some(a => a.kind === 'Hair removal' && a.date >= t)) return [];
+  const t = U.today(); if (!shown('hair') || L('appt').some(a => a.kind === 'Hair removal' && a.date >= t)) return [];
   return hairNext().filter(x => U.diff(t, x.date) <= 7 && U.diff(x.date, t) <= 28).slice(0, 2).map(x => item('Hair removal', `${esc(cap(low(x.where)))}, ${x.date === t ? 'due today' : `${x.date < t ? 'due since' : 'around'} ${U.fmt(x.date)}`}`, { a: 'hairadd', data: `data-w="${esc(x.where.join('|'))}"`, go: 'Log' }));
 }
 export const hairWords = r => `Hair removal${r.where?.length ? `, ${low(r.where)}` : ''}`;

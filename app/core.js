@@ -24,6 +24,8 @@ export const POSES = [
   { k: 'other', l: 'Other', tip: 'Anything else you want to remember: an outfit, a look, a moment.' }
 ];
 export const HAIR = ['hairline', 'crown']; // for hair regrowth, taken on their own
+// A support line answered by trans people. Number, hours and policy from translifeline.org/hotline, checked December 2026.
+export const TALK = { name: 'Trans Lifeline', tel: '+18775658860', show: '877-565-8860', canada: '877-330-6366', when: 'weekdays from 1 to 9 PM Eastern' };
 export const poseName = k => POSES.find(p => p.k === k)?.l || 'Photo';
 
 // Words for each step of the built-in scales. A scale you've renamed falls back to its two end words.
@@ -53,6 +55,8 @@ export const ICON = {
   voice: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/>'),
   hair: svg('<path d="M13 2.5L5.5 13.5h5L10 21.5 18.5 10h-5.5z"/>'),
   light: svg('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>'),
+  paper: svg('<path d="M6 2.8h8l4.5 4.5v14H6z"/><path d="M13.8 3v4.6h4.6M9 12.2h6.4M9 16h6.4"/>'),
+  person: svg('<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.6-4 3.6-6.3 7.5-6.3s6.9 2.3 7.5 6.3"/>'),
   size: svg('<path d="M3.5 11.5v-8h8l9 9-8 8z"/><circle cx="8" cy="8" r="1.4"/>'),
   photo: svg('<rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M9 6l1.5-2h3L15 6"/>')
 };
@@ -111,6 +115,9 @@ export const DEF = () => ({
     { k: 'hct', l: 'Hematocrit', u: '%', lo: null, hi: null }
   ]
 });
+
+// Pages under More can be hidden. They also leave Today, the Add list and the Journal's filters; entries are kept.
+export const shown = page => !(S.set.hide || []).includes(page);
 
 // ---------- record access ----------
 export const byDate = (a, b) => ((b.date || '') + (b.time || '')).localeCompare((a.date || '') + (a.time || ''));

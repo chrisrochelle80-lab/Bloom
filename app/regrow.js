@@ -1,7 +1,7 @@
 // Hair regrowth: red light sessions on set days, hairline and crown photos, and the scalp hair rating.
 // The days live in S.set.regrow = { days, mins }; each session is a { type: 'light', date, mins, note } record, one a day.
 import * as U from './util.js';
-import { S, L, F, ICON, WD, HAIR, LEVELS, item, top, dueOn, nextDueDay, freqText, poseName, commit, put, saveSet, sheet, toast, rerender } from './core.js';
+import { S, L, F, ICON, shown, WD, HAIR, LEVELS, item, top, dueOn, nextDueDay, freqText, poseName, commit, put, saveSet, sheet, toast, rerender } from './core.js';
 import { deleter } from './forms.js';
 import { monday } from './goals.js';
 const { esc } = U;
@@ -19,12 +19,12 @@ export function lightWeek() {
 // ---------- on Today ----------
 // In the day's list on set days, and on any other day once it's done.
 export function lightToday(tick) {
-  const r = on(), t = U.today(), got = doneOn(t); if (!r || (!got && !dueOn(r, t))) return null;
+  const r = shown('regrow') && on(), t = U.today(), got = doneOn(t); if (!r || (!got && !dueOn(r, t))) return null;
   return [!!got, item(NAME, [r.mins && `${r.mins} minutes`, lightWeek()].filter(Boolean).join(', '), { a: 'light', tick: !!got, cls: got && tick === 'light' ? 'just' : '' })];
 }
 const hairPhotos = () => L('photo').filter(p => HAIR.includes(p.pose));
 export function regrowRows() {
-  const r = on(), t = U.today(); if (!r) return [];
+  const r = shown('regrow') && on(), t = U.today(); if (!r) return [];
   const d = nextDueDay(r), last = hairPhotos()[0], rows = [];
   if (d !== t && !doneOn(t)) rows.push(item(`${NAME} ${U.diff(t, d) === 1 ? 'tomorrow' : `on ${U.pd(d).toLocaleDateString(undefined, { weekday: 'long' })}`}`, lightWeek(), { a: 'light', go: 'Did it today' }));
   if (!last || U.diff(last.date, t) >= 30) rows.push(item('Hairline and crown photos', last ? `Last ones ${U.rel(last.date)}` : 'Your "before", to compare with later', { a: 'hairshoot', go: 'Take' }));
@@ -47,7 +47,7 @@ export function vRegrow() {
       <p>${often(r)}${r.mins ? `, ${r.mins} minutes` : ''}.</p>
       <div class="weeks">${strip('This week', wk)}${strip('Last week', U.add(wk, -7))}</div>
       <p class="hint" role="status">${lightWeek()}.${all.length ? ` ${U.plural(all.length, 'session')} so far.` : ''} Your days are in bold.</p>
-      ${S.set.remind.light ? '' : '<a class="lnk" href="#reminders">Add it to your Calendar reminders</a>'}</section>`
+      ${S.set.remind.light ? '' : '<a class="lnk out" href="#reminders">Add it to your Calendar reminders</a>'}</section>`
     : `<section class="sec"><h2>${NAME}</h2><p>${all.length ? `${U.plural(all.length, 'session')} logged. No days are set, so it isn't on Today.` : 'Pick your days and it shows up on Today, ready to tick.'}</p><button class="btn wide" style="margin-top:14px" data-a="lightset">${all.length ? 'Pick your days again' : 'Set your days'}</button></section>`;
 
   // The first photo of each, next to the latest one.
