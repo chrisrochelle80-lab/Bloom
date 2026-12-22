@@ -1,7 +1,7 @@
 // Hair regrowth: red light sessions on set days, hairline and crown photos, and the scalp hair rating.
 // The days live in S.set.regrow = { days, mins }; each session is a { type: 'light', date, mins, note } record, one a day.
 import * as U from './util.js';
-import { S, L, F, ICON, shown, WD, HAIR, LEVELS, item, top, dueOn, nextDueDay, freqText, poseName, commit, put, saveSet, sheet, toast, rerender } from './core.js';
+import { S, L, F, ICON, shown, suggests, WD, HAIR, LEVELS, item, top, dueOn, nextDueDay, freqText, poseName, commit, put, saveSet, sheet, toast, rerender } from './core.js';
 import { deleter } from './forms.js';
 import { monday } from './goals.js';
 const { esc } = U;
@@ -27,7 +27,7 @@ export function regrowRows() {
   const r = shown('regrow') && on(), t = U.today(); if (!r) return [];
   const d = nextDueDay(r), last = hairPhotos()[0], rows = [];
   if (d !== t && !doneOn(t)) rows.push(item(`${NAME} ${U.diff(t, d) === 1 ? 'tomorrow' : `on ${U.pd(d).toLocaleDateString(undefined, { weekday: 'long' })}`}`, lightWeek(), { a: 'light', go: 'Did it today' }));
-  if (!last || U.diff(last.date, t) >= 30) rows.push(item('Hairline and crown photos', last ? `Last ones ${U.rel(last.date)}` : 'Your "before", to compare with later', { a: 'hairshoot', go: 'Take' }));
+  if (suggests('photos') && (!last || U.diff(last.date, t) >= 30)) rows.push(item('Hairline and crown photos', last ? `Last ones ${U.rel(last.date)}` : 'Your "before", to compare with later', { a: 'hairshoot', go: 'Take' }));
   return rows;
 }
 // Tick a day, or take the tick off again.

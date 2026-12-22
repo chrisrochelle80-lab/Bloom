@@ -3,7 +3,7 @@ import { DB } from './db.js';
 import * as U from './util.js';
 import { S, DEF, HAIR, find, med, hooks, afterQ, toast, saveSet, saveFailed, commit, put, startMoves, drafts, draftKey, sheet, initSheet, closeSheet } from './core.js';
 import { vToday, vJournal, journalList, vPhotos, vCompare, vTrends } from './views.js';
-import { vMore, vMeds, vLabs, vAppts, vMilestones, vSettings, vSetup, labDefsForm, eraseForm, pinForm, importForm, vHealth, healthPaste, runShortcut, pagesForm } from './pages.js';
+import { vMore, vMeds, vLabs, vAppts, vMilestones, vSettings, vSetup, labDefsForm, eraseForm, pinForm, importForm, vHealth, healthPaste, runShortcut, pagesForm, suggestForm } from './pages.js';
 import { injForm, checkinForm, weeklyForm, labForm, apptForm, questionForm, firstForm, letterForm, letterView, tapMood, medForm, refillForm, vialForm, supplyForm, shootForm, photoView, quickAdd, togglePill, prnPill, pillDay, startFix, reopen, FORMS } from './forms.js';
 import { vSummary, sharePdf } from './summary.js';
 import { vRecap } from './recap.js';
@@ -15,7 +15,8 @@ import { vRegrow, lightForm, lightSetForm, tickLight } from './regrow.js';
 import { vPapers, vPeople, paperSteps, paperForm, paperDone, personForm, told } from './papers.js';
 import { custForm } from './track.js';
 import { vReminders, icsFile, calendarLeave, calendarGone } from './remind.js';
-import { backup, restore } from './backup.js';
+import { awayAll, awayForm, awayNo } from './away.js';
+import { backup, restore, lostFiles } from './backup.js';
 import { initLock, lock, whenUnlocked } from './lock.js';
 import { migrate } from './migrate.js';
 const { $, $$ } = U;
@@ -132,7 +133,9 @@ const ACT = {
   pdone: d => paperDone(d.id),
   personadd: () => personForm(),
   told: d => told(d.id),
-  pages: () => pagesForm(),
+  pages: () => pagesForm(), suggest: () => suggestForm(),
+  awayall: () => awayAll(), awaysome: () => awayForm(), awayno: () => awayNo(),
+  vialok: async d => { await put({ ...find(d.id), openOk: true }); render(); },
   labdefs: labDefsForm,
   apptadd: () => apptForm(),
   qdone: async d => { const q = find(d.id); await put({ ...q, done: true }); render(); toast('Marked as asked', 'Undo', async () => { await put({ ...q, done: false }); render(); }); },
@@ -142,7 +145,7 @@ const ACT = {
   hrun: runShortcut,
   hpaste: () => healthPaste(),
   cust: d => custForm(d.f),
-  backup: () => backup(), erase: eraseForm, pin: pinForm,
+  backup: () => backup(), backupall: () => backup(undefined, true), erase: eraseForm, pin: pinForm,
   pinoff: async () => { await saveSet(d => { d.pin = null; delete d.pinTry; }); render(); toast('Passcode off'); },
   reload: () => location.reload(),
   update: () => applyUpdate()
@@ -278,5 +281,6 @@ async function boot() {
   const last = drafts()[0]; if (last && Date.now() - last.at < 15 * 6e4) whenUnlocked(() => reopen(last));
   navigator.storage?.persist?.().catch(() => { });
   initUpdates();
+  lostFiles().then(n => { if (n) { S.ui.lost = n; if (!typing()) render(); } }).catch(console.error);
 }
 boot();

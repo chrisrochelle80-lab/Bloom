@@ -2,8 +2,8 @@
 import * as U from './util.js';
 import { lineChart, spark, cycleChart } from './charts.js';
 import {
-  S, L, med, injMeds, pillMeds, vol, doseOn, regimens, nextDue, lastInj, suggestSite, siteName, activeVial, vials, expired, dosesLeft, pillDaysLeft, planOn, drafts, draftKey, onSchedule, adherence, milestones, poseName, POSES, HAIR,
-  LEVELS, ICON, word, monthMarks, recapTitle, arrivals, arrived, unread, shotLately, backupDue, item, top, shown, wu, lu, standalone, blobUrl, after, rerender, weekly, dueOn, nextDueDay
+  S, L, med, injMeds, pillMeds, vol, doseOn, regimens, nextDue, lastInj, suggestSite, siteName, activeVial, vials, expired, longOpen, dosesLeft, pillDaysLeft, planOn, drafts, draftKey, cap, onSchedule, adherence, milestones, poseName, POSES, HAIR,
+  LEVELS, ICON, word, monthMarks, recapTitle, arrivals, arrived, unread, shotLately, backupDue, item, top, shown, wu, lu, standalone, suggests, rated, fullDue, blobUrl, after, rerender, weekly, dueOn, nextDueDay
 } from './core.js';
 import { goalRows, goalsMet, canAim, amount, progress, live } from './goals.js';
 import { labRows, hairRows, hairWords, lowNote } from './care.js';
@@ -11,6 +11,7 @@ import { voiceRows, voiceWords } from './voice.js';
 import { lightToday, regrowRows } from './regrow.js';
 import { paperRows, happened } from './papers.js';
 import { calendarAlert } from './remind.js';
+import { awayCard } from './away.js';
 const { $, $$, esc } = U;
 
 const weekday = d => U.pd(d).toLocaleDateString(undefined, { weekday: 'long' });
@@ -27,10 +28,12 @@ function alerts() {
   if (!standalone()) add('Add Bloom to your Home Screen', 'In Safari, tap Share, then "Add to Home Screen". Bloom opens full screen, and iPhone keeps your journal safe from Safari\'s automatic cleanup.', {});
   const first = L('injection').at(-1)?.date;
   if (first && first !== s.startDate && !s.keepStart && Math.abs(U.diff(first, s.startDate)) <= 14) add('Which day is Day 1?', `Your first shot is logged on ${U.fmt(first)}, and your start date says ${U.fmt(s.startDate)}.`, { a: 'startfix', go: 'Choose' });
+  if (S.ui.lost) add(`${S.ui.lost === 1 ? "1 photo or recording isn't" : `${S.ui.lost} photos and recordings aren't`} on this phone`, 'To bring them back, restore your latest backup with photos.', { href: '#settings' });
   const cal = calendarAlert(); if (cal) add(cal.h, cal.p, { href: '#reminders' });
   for (const m of injMeds()) {
     const n = dosesLeft(m);
     if (n != null && n <= 2) add(n === 0 ? `${m.name}: no full dose left` : `${m.name}: ${U.plural(n, 'dose')} left`, 'Time to ask for a refill or open a new vial.', { href: '#meds' });
+    for (const v of vials(m.id)) if (longOpen(v)) add(`${m.name}: a vial has been open ${U.plural(Math.floor(U.diff(v.date, t) / 7), 'week')}`, 'Worth asking your pharmacist how long it\'s good for.', { href: '#meds' });
     for (const v of vials(m.id)) if (v.exp && U.diff(t, v.exp) <= 30 && v.remainMl > 0) add(`${m.name}: a vial ${expired(v) ? 'expired' : 'expires'} ${U.fmt(v.exp)}`, expired(v) ? 'Mark it finished once you\'ve replaced it.' : 'Plan for a new one.', { href: '#meds' });
   }
   for (const m of pillMeds()) { const d = pillDaysLeft(m); if (d != null && d <= (m.refillAt ?? 7)) add(`${m.name}: about ${U.plural(d, 'day')} left`, 'Time to ask for a refill.', { href: '#meds' }); }
@@ -49,7 +52,7 @@ export function flower(n, done, big, small, fresh) {
 }
 
 export function vToday() {
-  const s = S.set, t = U.today(), n = U.diff(s.startDate, t), dayName = d => Math.abs(U.diff(t, d)) < 7 ? U.pd(d).toLocaleDateString(undefined, { weekday: 'long' }) : U.fmt(d);
+  const s = S.set, t = U.today(), n = U.diff(s.startDate, t), dayName = d => Math.abs(U.diff(t, d)) < 7 ? U.pd(d).toLocaleDateString(undefined, { weekday: 'long' }) : U.fmt(d, { year: Math.abs(U.diff(t, d)) < 300 ? 0 : 1 });
   const shots = injMeds().map(m => {
     const due = nextDue(m), last = lastInj(m.id), { dose, interval } = doseOn(m), v = activeVial(m), ml = vol(m, dose, v);
     return { m, due, dd: U.diff(t, due), interval, last, today: last?.date === t, amount: ml != null ? `${ml} mL` : dose != null ? `${dose} mg` : '', site: siteName(suggestSite(m)) };
@@ -60,7 +63,7 @@ export function vToday() {
   const ms = milestones().slice(1), nx = ms.find(m => m.date > t), hit = ms.find(m => m.date === t), lines = [];
   if (n < 0) lines.push(`You start ${dayName(s.startDate)}`);
   else if (next) lines.push(next.dd < 0 ? `Shot ${U.plural(-next.dd, 'day')} late` : next.dd === 0 ? 'Shot due today' : `Next shot ${next.dd === 1 ? 'tomorrow' : dayName(next.due)}`);
-  if (n >= 0) lines.push(hit ? `${hit.label} today` : nx ? `${U.plural(U.diff(t, nx.date), 'day')} to ${nx.label}` : '');
+  if (n >= 0) lines.push(hit ? `${hit.label} today` : nx ? `${nx.label} ${U.diff(t, nx.date) === 1 ? 'tomorrow' : `on ${dayName(nx.date)}`}` : '');
   const fl = n < 0 ? flower(7, 0, '') : !next ? flower(7, 7, '')
     : next.dd <= 0 ? flower(next.interval, next.interval, next.dd < 0 ? -next.dd : 'Today', next.dd < 0 ? (next.dd === -1 ? 'day late' : 'days late') : '')
       : flower(next.interval, Math.max(1, next.interval - next.dd), next.dd, next.dd === 1 ? 'day' : 'days', S.ui.bloomed);
@@ -100,31 +103,36 @@ export function vToday() {
   for (const m of pills) if (weekly(m) && !dueOn(m, t) && !taken(m).length) up.push(item(`${esc(m.name)} ${U.diff(t, nextDueDay(m)) === 1 ? 'tomorrow' : `on ${dayName(nextDueDay(m))}`}`, esc(m.strength || ''), { a: 'pill', data: `data-med="${m.id}" data-slot="0"`, go: 'Took it today' }));
   up.push(...labRows(), ...(shown('papers') ? paperRows() : []), ...hairRows());
   const lw = L('weekly')[0], lp = L('photo').find(p => !HAIR.includes(p.pose));
-  if (lw ? U.diff(lw.date, t) >= 7 : n > 3) up.push(item('Weekly body check', lw ? `Last one ${U.rel(lw.date)}` : 'Your first one sets the baseline', { a: 'weekly', go: 'Start' }));
-  if (lp ? U.diff(lp.date, t) >= 14 : n > 3) up.push(item('Progress photos', lp ? `Last ones ${U.rel(lp.date)}` : 'Your first set to look back on', { a: 'shoot', go: 'Take' }));
+  if (suggests('weekly') && (lw ? U.diff(lw.date, t) >= 7 : n > 3)) up.push(item(lw && fullDue(t) ? 'Monthly body check' : 'Weekly body check', lw ? `Last one ${U.rel(lw.date)}` : 'Your first one sets the baseline', { a: 'weekly', go: 'Start' }));
+  if (suggests('photos') && (lp ? U.diff(lp.date, t) >= 14 : n > 3)) up.push(item('Progress photos', lp ? `Last ones ${U.rel(lp.date)}` : 'Your first set to look back on', { a: 'shoot', go: 'Take' }));
   up.push(...regrowRows(), ...voiceRows());
-  if (s.healthSync && shown('health') && U.diff(s.healthSync, t) >= 1) up.push(item('Apple Health', `Last synced ${U.rel(s.healthSync)}`, { a: 'hrun', go: 'Sync' }));
+  if (s.healthSync && shown('health') && suggests('health') && U.diff(s.healthSync, t) >= 1) up.push(item('Apple Health', `Last synced ${U.rel(s.healthSync)}`, { a: 'hrun', go: 'Sync' }));
 
   // Up to the first shot and a few days past it: what's worth having from the very beginning.
-  const m0 = injMeds()[0], prep = [
-    n <= 30 && !s.sawSigns && item('When to get help', 'Warning signs worth knowing', { href: '#signs', cls: 'chev' }),
-    n <= 14 && shown('voice') && !L('voice').length && item('A voice recording', 'Your "before", since you can\'t make one later', { href: '#voice', cls: 'chev' }),
-    ...(n > 3 ? [] : [
-    !lp && item('A first set of photos', 'To compare with later', { a: 'shoot', go: 'Take' }),
-    !lw && item('Your measurements', 'A few minutes with a tape measure', { a: 'weekly', go: 'Start' }),
-    shown('milestones') && !L('letter').length && item('A letter to yourself', 'To read when you look back', { a: 'letternew', go: 'Write' }),
-    shown('goals') && !L('goal').length && item('A goal or two', 'Something to aim for, big or small', { href: '#goals', cls: 'chev' }),
-    !L('lab').length && item('Your latest lab results', 'To see how your levels change', { a: 'labadd', go: 'Add' }),
-    m0 && !L('vial').length && item('Your vial', 'Bloom then counts the doses left in it', { a: 'addvial', data: `data-med="${m0.id}"`, go: 'Add' }),
-    !s.remind.made && item('Reminders', 'Shot days and pills in your Calendar', { href: '#reminders', cls: 'chev' }),
-    !s.lastBackup && S.recs.length > 2 && !backupDue() && item('A first backup', 'Your journal lives only on this phone', { href: '#settings', cls: 'chev' })])
-  ].filter(Boolean);
+  // Three at a time, starting with what can't be made later.
+  const m0 = injMeds()[0], early = n <= 3, once = [
+    early && !lp && item('A first set of photos', 'To compare with later', { a: 'shoot', go: 'Take' }),
+    early && !lw && item('Your measurements', 'A few minutes with a tape measure', { a: 'weekly', go: 'Start' }),
+    n <= 14 && shown('voice') && !L('voice').length && item('A voice recording', 'How you sound before anything changes', { href: '#voice', cls: 'chev' })
+  ].filter(Boolean), prep = !suggests('start') ? [] : [...once, ...[
+    n <= 30 && !s.sawSigns && ['When to get help', 'Warning signs worth knowing', { href: '#signs', cls: 'chev' }],
+    ...(!early ? [] : [
+      !s.remind.made && ['Reminders', 'Shot days and pills in your Calendar', { href: '#reminders', cls: 'chev' }],
+      m0 && !L('vial').length && ['Your vial', 'Bloom then counts the doses left in it', { a: 'addvial', data: `data-med="${m0.id}"`, go: 'Add' }],
+      !L('lab').length && ['Your latest lab results', 'To see how your levels change', { a: 'labadd', go: 'Add' }],
+      shown('goals') && !L('goal').length && ['A goal or two', 'Something to aim for, big or small', { href: '#goals', cls: 'chev' }],
+      shown('milestones') && !L('letter').length && ['A letter to yourself', 'To read when you look back', { a: 'letternew', go: 'Write' }],
+      !s.lastBackup && S.recs.length > 2 && !backupDue() && ['A first backup', 'Your journal lives only on this phone', { href: '#settings', cls: 'chev' }]])
+  ].filter(Boolean)];
+  const row = x => Array.isArray(x) ? item(...x) : x, later = prep.slice(3), names = later.map(x => x[0]);
+  if (later.length) prep.splice(3, later.length, `<details><summary class="it"><span class="grow"><b>${later.length} more when you have time</b><small>${esc(cap(names.join(', ').replace(/(, )(\S)/g, (_, c, l) => c + l.toLowerCase())))}</small></span><span class="go">Show</span></summary>${later.map(row).join('')}</details>`);
+  if (once.length && early) prep.unshift(`<p class="hint" style="margin:0 0 6px">Start with ${once.length === 1 ? 'this' : 'these'}. You can't make a "before" later.</p>`);
   // Letters that have come back, and the monthly recap for its first week.
   const news = L('letter').filter(unread).map(l => item('A letter from you has arrived', `Written ${U.fmt(l.date, { year: 1 })}`, { a: 'letter', data: `data-id="${l.id}"`, go: 'Open' })), mm = monthMarks(t).at(-1);
   if (mm && shown('milestones') && U.diff(mm.date, t) < 7) news.push(item(mm.k === 1 ? 'Your first month, then and now' : `Month ${mm.k}, then and now`, 'Photos, mood, measurements and good moments', { a: 'recap', data: `data-m="${mm.k}"`, cls: 'chev' }));
   news.push(...goalsMet());
   // Good moments and photos from about this day a month, three months, six months or a year ago.
-  const back = []; for (const [k, l] of [[12, 'A year ago'], [6, 'Six months ago'], [3, 'Three months ago'], [1, 'A month ago']]) {
+  const back = []; if (suggests('back')) for (const [k, l] of [[12, 'A year ago'], [6, 'Six months ago'], [3, 'Three months ago'], [1, 'A month ago']]) {
     const d = U.addMonths(t, -k), gap = r => Math.abs(U.diff(r.date, d)), near = list => list.filter(r => gap(r) <= 3).sort((a, b) => gap(a) - gap(b))[0], r = near(L('first')) || near(L('checkin').filter(x => x.win)), p = near(L('photo'));
     if (r) back.push(item(l, esc(r.title || `“${r.win}”`), { a: 'edit', data: `data-id="${r.id}"`, cls: 'chev' }));
     if (p) back.push(item(`Your photos from ${l.replace(/^A/, 'a').replace(/^[ST]/, c => c.toLowerCase())}`, 'Compare them with your latest', { a: 'back', data: `data-id="${p.id}"`, cls: 'chev' }));
@@ -134,14 +142,15 @@ export function vToday() {
   const prn = pills.filter(m => !m.slots.length).map(m => { const g = taken(m); return item(esc(m.name), [esc(m.strength || ''), g.length ? `taken at ${g.map(r => U.fmtTime(r.time)).join(' and ')}` : ''].filter(Boolean).join(', '), { a: 'prn', data: `data-med="${m.id}"`, go: 'Log' }); });
   const al = alerts().map(a => a.a || a.href ? item(esc(a.h), esc(a.p), { ...a, pre: '<span class="dot y"></span>', cls: a.href ? 'chev' : '' }) : `<div class="it"><span class="dot y"></span><span class="grow"><b>${esc(a.h)}</b><small>${esc(a.p)}</small></span></div>`);
   const group = (h, right, rows) => rows.length ? `<section class="sec" style="margin-top:18px"><div class="gh"><h2>${h}</h2>${right}</div>${rows.join('')}</section>` : '';
-  return `${hero}<div class="wrap">${lowNote()}
+  const away = awayCard();
+  return `${hero}<div class="wrap">${lowNote()}${away}
     ${U.lateNight() ? `<div style="margin-top:18px">${item(`Still ${weekday(t)}`, `Until 4 am, what you log counts for ${weekday(t)}`, { a: 'startday', go: `Start ${weekday(U.calendarDay())}`, cls: 'first' })}</div>` : ''}
-    ${group('Today', `<span>${done === list.length ? 'All done' : `${done} of ${list.length} done`}</span>`, [...list.map(x => x[1]), more, missed ? `<button class="it lnk first" data-a="pillday">Yesterday: ${U.plural(missed, 'pill')} not ticked</button>` : ''])}
+    ${group('Today', `<span>${done === list.length ? 'All done' : `${done} of ${list.length} done`}</span>`, [...list.map(x => x[1]), more, missed && !away ? `<button class="it lnk first" data-a="pillday">Yesterday: ${U.plural(missed, 'pill')} not ticked</button>` : ''])}
     ${group('Ready for you', '', news)}
     ${group('Goals', '<a class="lnk" href="#goals">See all</a>', goalRows(tick))}
     ${group('Worth a look', '', al)}
-    ${group(n < 0 ? 'Before you start' : 'Getting started', '', prep)}
-    ${group('Coming up', '<button class="lnk" data-a="add">Add</button>', up.length ? up : ['<p class="empty">Nothing coming up.</p>'])}
+    ${group(n < 0 ? 'Before you start' : 'Getting started', '', prep.map(row))}
+    ${group('Coming up', '<button class="lnk" data-a="add">Add</button>', [...(up.length ? up : ['<p class="empty">Nothing coming up.</p>']), '<button class="lnk" data-a="suggest">Choose what Today suggests</button>'])}
     ${group('When you need it', '', prn)}
     ${group('Looking back', '', back)}</div>`;
 }
@@ -394,7 +403,7 @@ export function vTrends() {
     return rows.length ? `<section class="sec"><h2>${g}</h2>${rows.join('')}${g === 'Shape' ? '<p class="hint">One measurement divided by the other, from your weekly body check. A lower number next to your hips, or a higher bust to waist, means more curve.</p>' : ''}</section>` : '';
   }).join('');
 
-  const wks = L('weekly').filter(inR).reverse().slice(-12), areas = s.areas.filter(a => wks.some(w => w.areas?.[a.k]?.lvl > 0));
+  const wks = rated().filter(inR).reverse().slice(-12), areas = s.areas.filter(a => wks.some(w => w.areas?.[a.k]?.lvl > 0));
   const heat = areas.length ? `<section class="sec"><h2>Changes you've noticed</h2><div class="heat" style="grid-template-columns:minmax(6.5em,9.5em) repeat(${wks.length},minmax(0,1fr))">
     ${areas.map(a => `<div class="l">${esc(a.l)}</div>${wks.map(w => { const v = w.areas?.[a.k]?.lvl; return `<div class="c" role="img" aria-label="${U.fmt(w.date)}: ${v != null ? LEVELS[v] : 'not noted'}">${v ? `<i style="opacity:${[0, .35, .65, 1][v]}"></i>` : ''}</div>`; }).join('')}`).join('')}</div>
     <p class="key"><span><i style="opacity:.35"></i>Slight</span><span><i style="opacity:.65"></i>Noticeable</span><span><i></i>Big</span></p><p class="hint">Each column is one weekly body check, ${U.fmt(wks[0].date)} to ${U.fmt(wks.at(-1).date)}.</p>${shown('changes') ? '<a class="lnk out" href="#changes">See what usually changes when</a>' : ''}</section>` : '';

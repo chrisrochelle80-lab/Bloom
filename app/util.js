@@ -40,7 +40,7 @@ export const fmt = (s, o = {}) => {
   const otherYear = d.getFullYear() !== new Date().getFullYear();
   return d.toLocaleDateString(undefined, {
     month: o.long ? 'long' : 'short', day: 'numeric',
-    ...(otherYear || o.year ? { year: 'numeric' } : {}),
+    ...((otherYear && o.year !== 0) || o.year ? { year: 'numeric' } : {}), // year: 0 leaves it out for dates that are clearly near
     ...(o.wd ? { weekday: o.wd === 'long' ? 'long' : 'short' } : {})
   });
 };

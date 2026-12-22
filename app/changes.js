@@ -1,7 +1,7 @@
 // What changes when: the ranges in the WPATH Standards of Care (version 8, Appendix C, Table 1), next to
 // what's been noted in the weekly body check.
 import * as U from './util.js';
-import { S, L, LEVELS, shown, item, top, monthMarks } from './core.js';
+import { S, L, rated, LEVELS, shown, item, top, monthMarks } from './core.js';
 import { measuresAll } from './views.js';
 const { esc } = U;
 
@@ -27,7 +27,7 @@ export const monthNow = (t = U.today()) => t < S.set.startDate ? 0 : monthMarks(
 export const changesStatus = () => { const m = monthNow(); return !m ? 'What to expect, and when' : m > 12 ? 'What carries on after the first year' : `You're in month ${m}`; };
 
 export function vChanges() {
-  const now = monthNow(), start = S.set.startDate, wk = L('weekly').filter(r => r.date >= start).reverse();
+  const now = monthNow(), start = S.set.startDate, wk = rated().filter(r => r.date >= start).reverse();
   // The first body check that marked one of these areas, and how it was in the latest one.
   const noted = keys => {
     const has = r => keys.some(k => r.areas?.[k]?.lvl > 0), first = wk.find(has); if (!first) return null;

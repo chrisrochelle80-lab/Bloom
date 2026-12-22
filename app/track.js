@@ -1,7 +1,7 @@
 // Choosing what to track: mood scales, symptoms, body changes and measurements. Every item has a key its entries are
 // stored under, so renaming one keeps its history. One that's taken off keeps its entries and can be put back.
 import * as U from './util.js';
-import { S, L, DEF, commit, sheet, toast, rerender } from './core.js';
+import { S, L, DEF, everyWeek, commit, sheet, toast, rerender } from './core.js';
 const { $, $$, esc } = U;
 
 // type: the entries it's in. in: where in them. goal: how a goal refers to it.
@@ -38,15 +38,16 @@ export function retire(d, key, now) {
   if (left.length || d.gone?.[key]) d.gone = { ...d.gone, [key]: [...before, ...left] };
 }
 
+const OFTEN = on => on ? 'Weekly' : 'Monthly';
 const PATH = { up: 'M12 19V5M6 11l6-6 6 6', off: 'M6 6l12 12M18 6 6 18' };
 const btn = (k, say) => `<button type="button" data-do="${k}" aria-label="${esc(say)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PATH[k]}"/></svg></button>`;
 export function custForm(key) {
-  const c = KIND[key], scale = key === 'scales', n = daysOf(key), has = k => n.get(k)?.size || 0;
-  const row = (x, join = '') => `<div class="trk" data-k="${esc(x.k)}"><div class="tl"><input class="f" name="l" value="${esc(x.l)}" aria-label="Name" autocomplete="off" maxlength="60">${btn('up', `Move ${x.l || 'this'} up`)}${btn('off', `Take ${x.l || 'this'} off the list`)}</div>
+  const c = KIND[key], scale = key === 'scales', tape = key === 'measures', n = daysOf(key), has = k => n.get(k)?.size || 0;
+  const row = (x, join = '') => `<div class="trk" data-k="${esc(x.k)}"><div class="tl"><input class="f" name="l" value="${esc(x.l)}" aria-label="Name" autocomplete="off" maxlength="60">${tape ? `<button type="button" class="lnk" data-do="wk" aria-label="${OFTEN(everyWeek(x))}, ${esc(x.l || 'new one')}. Change">${OFTEN(everyWeek(x))}</button>` : ''}${btn('up', `Move ${x.l || 'this'} up`)}${btn('off', `Take ${x.l || 'this'} off the list`)}</div>
       ${scale ? `<div class="grid2"><label class="f"><span>1 means</span><input name="lo" value="${esc(x.lo)}" autocomplete="off" maxlength="24"></label><label class="f"><span>5 means</span><input name="hi" value="${esc(x.hi)}" autocomplete="off" maxlength="24"></label></div>` : ''}${join}</div>`;
-  const read = f => $$('.trk', f).map(e => { const v = q => $(`[name=${q}]`, e)?.value.trim() || ''; return { k: e.dataset.k, l: v('l'), lo: v('lo'), hi: v('hi'), join: v('join') }; }).filter(x => x.l);
+  const read = f => $$('.trk', f).map(e => { const v = q => $(`[name=${q}]`, e)?.value.trim() || ''; return { k: e.dataset.k, l: v('l'), lo: v('lo'), hi: v('hi'), join: v('join'), wk: $('[data-do=wk]', e)?.textContent === OFTEN(true), set: 'wk' in e.dataset }; }).filter(x => x.l);
 
-  sheet(c.t, `<p class="hint">Change a name and its history stays with it. To track something different, add a new one.</p>
+  sheet(c.t, `<p class="hint">Change a name and its history stays with it. To track something different, add a new one.${tape ? ' Monthly ones only come up in every fourth body check.' : ''}</p>
     <div id="trows">${listOf(key).map(x => row(x)).join('')}</div>
     <button type="button" class="btn soft wide" id="tadd" style="margin-top:14px">Add a ${c.one}</button>
     <div id="tgone"></div>`, async (fd, f) => {
@@ -68,7 +69,7 @@ export function custForm(key) {
       return {
         put: [...changed.values()], set: d => {
           if (key === 'symptoms') { d.symptoms = main.map(x => x.l); return; }
-          const list = main.map(x => { const o = was.find(y => y.k === x.k) || old.find(y => y.k === x.k); return { k: x.k, l: x.l, ...(scale ? { lo: x.lo, hi: x.hi, good: o?.good ?? 0 } : {}) }; });
+          const list = main.map(x => { const o = was.find(y => y.k === x.k) || old.find(y => y.k === x.k); return { k: x.k, l: x.l, ...(scale ? { lo: x.lo, hi: x.hi, good: o?.good ?? 0 } : {}), ...(x.set ? { wk: x.wk } : o?.wk != null ? { wk: o.wk } : {}) }; });
           retire(d, key, list); d[key] = list;
         }
       };
@@ -93,6 +94,7 @@ export function custForm(key) {
         const b = e.target.closest('button'), r = b?.closest('.trk'); if (!b) return;
         if (b.id === 'tadd') { box.insertAdjacentHTML('beforeend', row({ k: '', l: '', lo: '', hi: '' })); last(); }
         else if (b.dataset.do === 'up') { const p = r.previousElementSibling; if (p) { p.before(r); b.focus({ preventScroll: true }); r.scrollIntoView({ block: 'nearest' }); } }
+        else if (b.dataset.do === 'wk') { const w = OFTEN(b.textContent !== OFTEN(true)); b.setAttribute('aria-label', `${w}, ${$('[name=l]', r).value || 'new one'}. Change`); b.textContent = w; r.dataset.wk = ''; }
         else if (b.dataset.do === 'off') { const next = $('[data-do=off]', r.nextElementSibling || r.previousElementSibling || box); box.removeChild(r); draw(); (next || $('#tadd', f)).focus({ preventScroll: true }); }
         else if (b.dataset.back) { back(away(key, keys()).find(x => x.k === b.dataset.back)); draw(); last(); }
       });

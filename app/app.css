@@ -167,11 +167,15 @@ details > summary::-webkit-details-marker { display: none; }
 summary.it { min-height: 58px; }
 details[open] > summary .go { visibility: hidden; }
 
+.away h2 { margin-bottom: 4px; } .away .grid2 { margin-top: 14px; } .away .soft { background: var(--bg); }
+#slow { margin-top: 26px; } #slow > h3 { margin-top: 24px; } #slow > summary { border-bottom: 1px solid var(--line); }
+
 /* what you track: one row for each item */
 .trk { border-top: 1px solid var(--line); padding: 10px 0 12px; } .trk > * + * { margin-top: 10px; }
 .tl { display: flex; align-items: center; gap: 6px; } .tl .f { flex: 1; min-width: 0; font-weight: 600; }
 .tl button { flex: none; width: 44px; height: 44px; border: 0; border-radius: 13px; background: none; color: var(--mut); display: grid; place-items: center; }
 .tl svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; } .trk:first-child [data-do=up] { visibility: hidden; }
+.tl .lnk { width: auto; font-size: 0.9375rem; color: var(--act); padding: 0 2px; }
 .note .it:first-of-type { margin-top: 8px; } .note .it { min-height: 0; }
 
 /* 1 to 5 scales: circles that grow */
@@ -239,6 +243,7 @@ body.setup #tabs { display: none; }
 .ent small { font-size: 0.9375rem; }
 .moment { display: block; width: 100%; border: 0; border-radius: 18px; background: var(--soft); padding: 15px 18px 17px; margin: 8px 0; text-align: left; overflow-wrap: anywhere; } .moment:active { opacity: .7; }
 .moment em { display: block; font-style: normal; font-size: 0.9375rem; font-weight: 650; } .moment b { display: block; font: 800 1.375rem/1.2 var(--head); letter-spacing: -.02em; margin: 5px 0 0; text-wrap: balance; } .moment.long b { font-size: 1.0625rem; line-height: 1.35; font-weight: 700; letter-spacing: 0; }
+.best { margin-top: 18px; padding: 22px 20px 24px; } .best b { font-size: 1.75rem; } .best.long b { font-size: 1.25rem; }
 .moment small { display: block; color: var(--mut); line-height: 1.4; margin-top: 7px; }
 .thumbs { display: flex; gap: 6px; margin-top: 8px; }
 .thumbs img { width: 48px; height: 64px; object-fit: cover; border-radius: 8px; }
@@ -333,6 +338,7 @@ dialog#cam[open] { display: flex; flex-direction: column; align-items: center; }
 .hard { background: var(--soft); border-radius: 18px; padding: 18px 18px 6px; margin-top: 18px; } .hard p { margin-bottom: 8px; }
 .sec > p + .it { margin-top: 12px; } .mine { display: block; color: var(--ink); margin-top: 4px; } .gh > .here { color: var(--act); font-weight: 650; }
 .lnk.out { display: flex; width: fit-content; align-items: center; min-height: 44px; text-decoration: none; }
+.pick small { display: block; color: var(--mut); }
 .pick { min-height: 48px; padding: 4px 0; flex-wrap: nowrap; } .pick span { flex: 1; }
 .bigsize { font: 800 calc(1.5rem + 24px)/1.1 var(--head); letter-spacing: -.03em; margin: 4px 0 8px; }
 .empty { color: var(--mut); font-size: 0.9375rem; padding: 14px 0; }

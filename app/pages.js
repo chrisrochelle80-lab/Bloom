@@ -2,11 +2,11 @@
 import { DB } from './db.js';
 import * as U from './util.js';
 import { makePin } from './lock.js';
-import { tidy } from './backup.js';
+import { tidy, fileIds, photosSaved, FEW } from './backup.js';
 import { DATA_VERSION } from './migrate.js';
 import { flower } from './views.js';
 import {
-  S, L, F, ICON, shown, item, cap, find, med, injMeds, pillMeds, vol, doseOn, nextChange, regimens, nextDue, dosesLeft, pillDaysLeft, vials, expired, onSchedule, adherence, reschedule, milestones, top, after, sheet, toast,
+  S, L, F, ICON, shown, item, cap, find, med, injMeds, pillMeds, vol, doseOn, nextChange, regimens, nextDue, dosesLeft, pillDaysLeft, vials, expired, longOpen, SUGGEST, suggests, onSchedule, adherence, reschedule, milestones, top, after, sheet, toast,
   commit, saveSet, saveFailed, rerender, INJ_NAMES, FREQ, SLOTS, weekly, freqText, sinceShot, clearDraft, monthMarks, arrivals, arrived, unread
 } from './core.js';
 import { labsDue, labNext, hairNext } from './care.js';
@@ -40,6 +40,15 @@ export function pagesForm() {
     <p class="hint">Your care, reminders and settings always show.</p>`, async fd => {
     const on = fd.getAll('pg'), hide = can.flatMap(g => g[1].map(x => x[0])).filter(h => !on.includes(h));
     await saveSet(d => { if (hide.length) d.hide = hide; else delete d.hide; }); S.ui.jf = 'all'; rerender(); toast('Saved');
+  });
+}
+// What Today brings up by itself. Anything due from your own plan, like pills, shots and visits, always shows.
+export function suggestForm() {
+  const can = SUGGEST.filter(([k]) => !['voice', 'health'].includes(k) || shown(k));
+  sheet('What Today suggests', `<p>Untick what you'd rather not be asked about. Your pills, shots and visits always show.</p>
+    ${can.map(([k, l, sub]) => `<label class="row pick"><input type="checkbox" class="cb" name="sg" value="${k}" ${suggests(k) ? 'checked' : ''}> <span>${l}<small>${sub}</small></span></label>`).join('')}`, async fd => {
+    const on = fd.getAll('sg'), off = [...can.map(x => x[0]).filter(k => !on.includes(k)), ...(S.set.quiet || []).filter(k => !can.some(x => x[0] === k))];
+    await saveSet(d => { if (off.length) d.quiet = off; else delete d.quiet; }); rerender(); toast('Saved');
   });
 }
 const DOTL = { g: 'Up to date', y: 'Due soon', r: 'Needs attention' };
@@ -88,7 +97,7 @@ export function vMeds() {
       <p>${dose ?? '?'} mg every ${interval} days${v != null ? `. Draw <b>${v} mL</b> of ${m.conc} mg/mL` : ''}.</p>
       <p class="sm mut" style="margin-top:4px">Next shot ${U.fmt(nextDue(m), { wd: 1 })}.${dl != null ? ` ${U.plural(dl, 'full dose')} left${dl > 0 ? `, enough until about ${U.fmt(U.add(nextDue(m), (dl - 1) * interval))}` : ''}.` : ''}</p>
       ${next ? `<p class="note sm" style="margin-top:12px">Changes to <b>${next.dose} mg every ${next.interval} days</b> on ${U.fmt(next.date, { wd: 1 })}.</p>` : ''}
-      <div style="margin-top:12px">${vs.map(vial).join('')}</div>
+      <div style="margin-top:12px">${vs.map(vial).join('')}</div>${vs.filter(longOpen).slice(0, 1).map(x => `<div class="note" style="margin:6px 0 10px"><b>Open for ${U.plural(Math.floor(U.diff(x.date, U.today()) / 7), 'week')}</b><p class="sm" style="margin-top:4px">Clinics stop using a vial 28 days after it's opened, unless the maker says otherwise. Ask your pharmacist how long yours is good for.</p><div class="lnks"><a class="lnk out" href="https://www.cdc.gov/injection-safety/hcp/clinical-safety" target="_blank" rel="noopener noreferrer">CDC guidance</a><button class="lnk" data-a="vialok" data-id="${x.id}">Got it</button></div></div>`).join('')}
       <button class="lnk" data-a="addvial" data-med="${m.id}">Add a vial</button>
       ${regs.length ? `<details><summary class="lnk">Dose history (${regs.length})</summary>${regs.map(r => item(`${r.dose} mg every ${r.interval} days`, `From ${U.fmt(r.date, { year: 1 })}`, { a: 'edit', data: `data-id="${r.id}"`, cls: 'chev' })).join('')}</details>` : ''}</section>`;
   }).join('');
@@ -188,17 +197,18 @@ export function vSettings() {
     const el = $('#storeinfo');
     if (el) el.textContent = `${S.recs.length} entries, ${L('photo').length} photos${L('voice').length ? `, ${U.plural(L('voice').length, 'recording')}` : ''}${e ? `, about ${(e.usage / 1048576).toFixed(1)} MB` : ''}${p ? '. iPhone is keeping this storage safe from cleanup.' : '.'}`;
   });
+  const files = fileIds().length;
   return `${top('Settings', 'more')}
     <div class="wrap">
     <section class="sec"><h2>Backup</h2>
-      <p>${s.lastBackup ? `Last backup ${U.fmt(s.lastBackup, { year: 1 })}.` : 'No backup yet.'} Your journal lives only on this phone, so save a copy to iCloud Drive now and then. Photos and recordings are included.</p>
-      <button class="btn wide" style="margin-top:14px" data-a="backup">Create backup</button>
+      <p>${s.lastBackup ? `Last backup ${U.fmt(s.lastBackup, { year: 1 })}.` : 'No backup yet.'} Your journal lives only on this phone, so save a copy to iCloud Drive now and then.${files ? ` Photos and recordings ${photosSaved() ? `last went in on ${U.fmt(photosSaved())}` : "haven't been saved yet"}.` : ''}</p>
+      <button class="btn wide" style="margin-top:14px" data-a="backup">Create backup</button>${files > FEW ? '<p class="hint" style="margin-top:10px">Most backups are just your entries, so they\'re small. Photos and recordings go in once a month.</p><button class="lnk" data-a="backupall">Back up photos and recordings now</button>' : ''}
       <label class="row" style="margin-top:10px"><input type="checkbox" class="cb" data-a="askbk" ${s.askBackup === false ? '' : 'checked'}> Remind me after each shot</label>
       <label class="it chev" style="margin-top:12px"><span class="grow"><b>Restore from a backup</b></span><input type="file" accept=".json,application/json" id="restore" class="vh"></label>
       <label class="it chev"><span class="grow"><b>Import a file</b><small>Adds entries without touching what's here</small></span><input type="file" accept=".json,application/json" id="importfile" class="vh"></label></section>
     <section class="sec"><h2>Privacy</h2>${item('Passcode', s.pin ? 'On. Bloom locks when you leave it for 30 seconds.' : 'Off', { a: 'pin', go: s.pin ? 'Change' : 'Turn on' })}${s.pin ? '<button class="lnk" data-a="pinoff">Turn off passcode</button>' : ''}</section>
     <section class="sec"><h2>What you track</h2>
-      ${[['scales', 'Mood and mind scales'], ['symptoms', 'Symptoms'], ['areas', 'Body changes'], ['measures', 'Measurements']].map(([k, l]) => item(l, `${s[k].length} items`, { a: 'cust', data: `data-f="${k}"`, cls: 'chev' })).join('')}${item('Pages', s.hide?.length ? `${s.hide.length} hidden` : 'All of them show', { a: 'pages', cls: 'chev' })}</section>
+      ${[['scales', 'Mood and mind scales'], ['symptoms', 'Symptoms'], ['areas', 'Body changes'], ['measures', 'Measurements']].map(([k, l]) => item(l, `${s[k].length} items`, { a: 'cust', data: `data-f="${k}"`, cls: 'chev' })).join('')}${item('Pages', s.hide?.length ? `${s.hide.length} hidden` : 'All of them show', { a: 'pages', cls: 'chev' })}${item('What Today suggests', s.quiet?.length ? `${s.quiet.length} turned off` : 'Everything', { a: 'suggest', cls: 'chev' })}</section>
     <section class="sec"><h2>You</h2>
       <form id="setf" class="stack">${F.text('name', 'Name', s.name)}${F.date('start', 'Start date', s.startDate, 'required')}${F.sel('units', 'Units', [['imperial', 'Pounds and inches'], ['metric', 'Kilograms and centimetres']], s.units)}
       <button class="btn soft wide">Save</button></form></section>

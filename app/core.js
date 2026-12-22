@@ -118,6 +118,21 @@ export const DEF = () => ({
 
 // Pages under More can be hidden. They also leave Today, the Add list and the Journal's filters; entries are kept.
 export const shown = page => !(S.set.hide || []).includes(page);
+// Things Today suggests on its own. Any of them can be turned off.
+export const SUGGEST = [['start', 'Getting started', 'The first few days'], ['weekly', 'Body check', 'Once a week'], ['photos', 'Photos', 'Progress, hairline and crown'], ['voice', 'Voice recording', 'Once a month'], ['health', 'Apple Health', 'When it hasn\'t synced today'], ['back', 'Looking back', 'Good moments and photos from months ago']];
+export const suggests = k => !(S.set.quiet || []).includes(k);
+
+// ---------- body checks ----------
+// Most weeks are a few numbers. Everything else changes slowly, so it's asked about once a month.
+export const everyWeek = m => m.wk ?? (['waist', 'belly', 'hips'].includes(m.k) || L('goal').some(g => !g.reached && !g.paused && g.metric?.split(/[:-]/).slice(1).includes(m.k)));
+// Body checks that rated the changes you notice, newest first. The short ones don't.
+export const rated = () => L('weekly').filter(r => Object.keys(r.areas || {}).length);
+// The day the next full one is due, or '' if there hasn't been one. A few days early is fine.
+export function fullCheck(but) {
+  const slow = S.set.measures.filter(m => !everyWeek(m)), last = L('weekly').find(r => r.id !== but && (Object.keys(r.areas || {}).length || slow.some(m => r.meas?.[m.k] != null)));
+  return last ? U.add(last.date, 28) : '';
+}
+export const fullDue = (date, but) => { const d = fullCheck(but); return !d || U.diff(date, d) <= 3; };
 
 // ---------- record access ----------
 export const byDate = (a, b) => ((b.date || '') + (b.time || '')).localeCompare((a.date || '') + (a.time || ''));
@@ -178,6 +193,8 @@ export function suggestSite(m) {
 // Vials in use, first opened first. Ones not opened yet come last.
 export const vials = id => L('vial').filter(r => r.medId === id && !r.done).sort((a, b) => (a.date || '9').localeCompare(b.date || '9') || (a.at || 0) - (b.at || 0));
 export const expired = v => !!v.exp && v.exp < U.today();
+// Clinics stop using a vial 28 days after it's opened unless the maker says otherwise (CDC), so it's worth one question.
+export const longOpen = v => !!v.date && v.remainMl > 0 && !v.openOk && !expired(v) && U.diff(v.date, U.today()) >= 28;
 const holds = (m, v) => { const n = vol(m, doseOn(m).dose, v); return n ? Math.floor((v.remainMl + 1e-6) / n) : 0; };
 // The vial to draw from: the first one with a full dose left, otherwise whatever has something in it.
 export const activeVial = m => { const vs = vials(m.id).filter(v => !expired(v) && v.remainMl > 0); return vs.find(v => holds(m, v) >= 1) || vs[0]; };
@@ -211,7 +228,7 @@ export function reschedule(m, from) {
 }
 // Days with something written down by hand. On any other day, an unticked pill says nothing about whether it was taken.
 const BY_HAND = ['pill', 'checkin', 'injection', 'weekly', 'light'];
-function daysLogged() {
+export function daysLogged() {
   const any = L('pill'); // also clears what's kept if something has changed
   if (!kept.has('#days')) kept.set('#days', new Set([...any, ...BY_HAND.slice(1).flatMap(t => L(t))].map(r => r.date)));
   return kept.get('#days');

@@ -2,7 +2,7 @@
 // The sound is kept in the "blobs" store beside photos, under the entry's id.
 import { DB } from './db.js';
 import * as U from './util.js';
-import { S, L, F, item, top, after, commit, find, shown, sheet, toast, rerender, blobUrl, shareOrDownload } from './core.js';
+import { S, L, F, item, top, after, commit, find, shown, suggests, sheet, toast, rerender, blobUrl, shareOrDownload } from './core.js';
 import { pitchOf } from './pitch.js';
 const { $, $$, esc } = U;
 
@@ -92,7 +92,7 @@ export function vVoice() {
 }
 // Once there's a first one: a nudge each month, which fades if you'd rather stop.
 export function voiceRows() {
-  const l = shown('voice') && L('voice')[0], n = l && U.diff(l.date, U.today());
+  const l = shown('voice') && suggests('voice') && L('voice')[0], n = l && U.diff(l.date, U.today());
   return l && n >= 30 && n <= 90 ? [item('Voice recording', `Last one ${U.rel(l.date)}`, { a: 'voiceadd', go: 'Record' })] : [];
 }
 

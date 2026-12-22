@@ -10,7 +10,7 @@ import { paperForm, personForm } from './papers.js';
 import * as U from './util.js';
 import {
   S, L, F, ICON, shown, word, siteName, cap, find, med, injMeds, commit, put, saveSet, sheet, toast, rerender, vol, strength, suggestSite, activeVial, expired,
-  doseOn, nextChange, nextDue, planOn, sinceShot, startMoves, drafts, keepDraft, resumeWith, clearDraft, arrivals, arrived, unread, backupDue, monthMarks, item, reschedule, ALL_SITES, LEVELS, POSES, HAIR, poseName, FREQ, SLOTS, WD, weekly, freqKey, wu, lu, hasSpiro, blobUrl, photoFile, shareOrDownload, closeSheet
+  doseOn, nextChange, nextDue, planOn, everyWeek, rated, fullCheck, fullDue, sinceShot, startMoves, drafts, keepDraft, resumeWith, clearDraft, arrivals, arrived, unread, backupDue, monthMarks, item, reschedule, ALL_SITES, LEVELS, POSES, HAIR, poseName, FREQ, SLOTS, WD, weekly, freqKey, wu, lu, hasSpiro, blobUrl, photoFile, shareOrDownload, closeSheet
 } from './core.js';
 const { $, $$, esc } = U;
 
@@ -28,7 +28,7 @@ export function deleter(rec, label) {
 
 // ---------- injections ----------
 // What logging (sign 1) or removing (sign -1) injections does to vials and supplies.
-function injChange(put, del, moves) {
+export function injChange(put, del, moves) {
   const vs = new Map(), used = {};
   for (const [r, sign] of moves) {
     const v = r.vialId && (vs.get(r.vialId) || find(r.vialId));
@@ -233,39 +233,48 @@ const untracked = (was, list) => Object.fromEntries(Object.entries(was || {}).fi
 const WHERE = { bust: 'fullest part', underbust: 'just below, snug', waist: 'narrowest part', belly: 'at your belly button', hips: 'widest part', thigh: 'widest part', arm: 'halfway, relaxed', shoulders: 'widest part' };
 const both = (a, b) => { const l = [a, b].map(U.num).filter(v => v != null); return l.length ? U.r2(U.avg(l)) : null; };
 export function weeklyForm(rec) {
-  const s = S.set, isNew = !rec;
-  const prev = L('weekly').find(r => !rec || r.id !== rec.id);
-  rec = rec || { type: 'weekly', date: U.today(), meas: {}, areas: { ...(prev?.areas ? Object.fromEntries(Object.entries(prev.areas).map(([k, v]) => [k, { lvl: v.lvl }])) : {}) } };
-  const ms = [{ k: 'weight', l: `Weight (${wu()})` }, ...s.measures.map(m => ({ ...m, l: `${esc(m.l)} (${lu()})${WHERE[m.k] ? `<small>${WHERE[m.k]}</small>` : ''}` }))];
+  const s = S.set, isNew = !rec, full = rec ? !!Object.keys(rec.areas || {}).length : fullDue(U.today());
+  const others = L('weekly').filter(r => !rec || r.id !== rec.id), prev = others[0], lastRated = rated().find(r => r.id !== rec?.id);
+  rec = rec || { type: 'weekly', date: U.today(), meas: {}, areas: Object.fromEntries(Object.entries(lastRated?.areas || {}).map(([k, v]) => [k, { lvl: v.lvl }])) };
+  const ms = [{ k: 'weight', l: `Weight (${wu()})`, wk: true }, ...s.measures.map(m => ({ ...m, wk: everyWeek(m), l: `${esc(m.l)} (${lu()})${WHERE[m.k] ? `<small>${WHERE[m.k]}</small>` : ''}` }))];
+  const often = ms.filter(m => m.wk), slow = ms.filter(m => !m.wk), open = full || slow.some(m => rec.meas?.[m.k] != null);
   // The belly is measured twice and averaged, since the tape rarely lands in exactly the same place.
-  const was = m => prev?.meas?.[m.k] != null ? `placeholder="${U.r1(prev.meas[m.k])}"` : '';
+  const was = m => { const r = others.find(x => x.meas?.[m.k] != null); return r ? `placeholder="${U.r1(r.meas[m.k])}"` : ''; };
   const field = m => m.k !== 'belly' ? F.num('m_' + m.k, m.l, rec.meas?.[m.k], was(m))
     : `<div class="twice"><div class="grid2">${F.num('m_belly', m.l, rec.meas?.belly, was(m))}${F.num('belly2', `${esc(m.l.split(' (')[0])} again (${lu()})<small>tape off, then back on</small>`, '')}</div><p class="hint" id="avg" aria-live="polite"></p></div>`;
+  const names = [...slow.slice(0, 3).map(m => s.measures.find(x => x.k === m.k).l), s.areas.length && 'changes you notice'].filter(Boolean), next = fullCheck();
   const body = `
     ${F.date('date', 'Date', rec.date, `required max="${today()}"`)}
-    <div class="formsec"><h3>Measurements</h3><p class="hint">Same time of day each week, tape level and snug but not tight.${prev ? ` Last time (${U.fmt(prev.date)}) in grey.` : ''}</p>
-      <div class="grid2">${ms.map(field).join('')}</div></div>
-    <div class="formsec"><h3>Changes you've noticed so far</h3><p class="hint">Compared with before you started. ${prev && isNew ? 'Carried over from last week, so adjust what has moved.' : ''}</p>
+    <div class="formsec"><h3>Measurements</h3><p class="hint">Same time of day each week, tape level and snug but not tight.${prev ? ' Last time is in grey.' : ''}</p>
+      <div class="grid2">${often.map(field).join('')}</div></div>
+    ${slow.length || s.areas.length ? `<details class="formsec" id="slow" ${open ? 'open' : ''}><summary class="it"><span class="grow"><b>Once a month</b><small>${open ? (isNew ? 'Everything else. Leave out what you like.' : 'Everything else') : `${esc(cap(joined(names).toLowerCase()))}. Next around ${U.fmt(next, { year: 0 })}.`}</small></span><span class="go">Show</span></summary>
+      ${slow.length ? `<div class="grid2">${slow.map(field).join('')}</div>` : ''}
+      ${s.areas.length ? `<h3>Changes you've noticed so far</h3><p class="hint">Compared with before you started. ${lastRated && isNew ? 'Carried over from last time, so adjust what has moved.' : ''}</p>
       ${s.areas.map(a => `<div class="area">${F.scale('a_' + a.k, a.l, rec.areas?.[a.k]?.lvl, '', '', LEVELS.map((l, i) => [i, l]))}
-        <input name="n_${a.k}" class="f" style="margin-top:10px" aria-label="Note about ${esc(a.l.toLowerCase())}" placeholder="Note (optional)" value="${esc(rec.areas?.[a.k]?.note || '')}"></div>`).join('')}</div>
-    <div class="formsec"><h3>Reflection</h3>${F.area('note', 'How did this week feel, in your body and in your head?', rec.note)}</div>`;
-  sheet('Weekly body check', body, async fd => {
+        <input name="n_${a.k}" class="f" style="margin-top:10px" aria-label="Note about ${esc(a.l.toLowerCase())}" placeholder="Note (optional)" value="${esc(rec.areas?.[a.k]?.note || '')}"></div>`).join('')}` : ''}</details>` : ''}
+    <div class="formsec"><h3>Reflection</h3>${F.area('note', 'How do you feel, in your body and in your head?', rec.note)}</div>`;
+  let seen = open; // ratings are only saved once you've looked at them
+  sheet(isNew && full && prev ? 'Monthly body check' : 'Body check', body, async fd => {
     const nr = {
       ...rec, date: fd.get('date'),
       meas: { ...untracked(rec.meas, ms), ...Object.fromEntries(ms.map(m => [m.k, m.k === 'belly' ? both(fd.get('m_belly'), fd.get('belly2')) : U.num(fd.get('m_' + m.k))]).filter(([, v]) => v != null)) },
-      areas: { ...(isNew ? {} : untracked(rec.areas, s.areas)), ...Object.fromEntries(s.areas.map(a => [a.k, { lvl: U.num(fd.get('a_' + a.k)), note: (fd.get('n_' + a.k) || '').trim() }]).filter(([, v]) => v.lvl != null || v.note)) },
+      areas: !seen ? (isNew ? {} : rec.areas || {}) : { ...(isNew ? {} : untracked(rec.areas, s.areas)), ...Object.fromEntries(s.areas.map(a => [a.k, { lvl: U.num(fd.get('a_' + a.k)), note: (fd.get('n_' + a.k) || '').trim() }]).filter(([, v]) => v.lvl != null || v.note)) },
       note: fd.get('note').trim()
     };
     await put(nr); rerender(); toast('Body check saved');
   }, {
     draft: { type: 'weekly', id: rec.id }, del: isNew ? null : deleter(rec, 'Body check'),
     init: f => {
-      if (!f.belly2) return;
-      const far = lu() === 'cm' ? 1 : .5, upd = () => {
+      const far = lu() === 'cm' ? 1 : .5, more = $('#slow', f), upd = () => {
+        if (!f.belly2) return;
         const a = U.num(f.m_belly.value), b = U.num(f.belly2.value), gap = a != null && b != null && U.r2(Math.abs(a - b));
         $('#avg', f).textContent = gap === false ? 'Measure twice and Bloom averages the two.' : gap > far ? `Those are ${gap} ${lu()} apart. Measure once more and keep the two that are closest.` : `Bloom saves the average, ${both(a, b)} ${lu()}.`;
       };
-      f.addEventListener('input', upd); upd(); return upd;
+      more?.addEventListener('toggle', () => { if (more.open) seen = true; });
+      f.addEventListener('input', upd); upd();
+      // Words that come back after a restart may be in the part that's folded away.
+      const at = k => $(`[name=a_${k}]:checked`, more)?.value ?? '';
+      return () => { upd(); if (more && ($$('input[type=number], input.f', more).some(x => x.value) || s.areas.some(a => at(a.k) !== String(rec.areas?.[a.k]?.lvl ?? '')))) more.open = seen = true; };
     }
   });
 }
@@ -567,7 +576,7 @@ export function photoView(p) {
       toast('Photo deleted', 'Undo', async () => { await commit({ put: [p], putBlobs: b ? [b] : [] }); rerender(); });
     },
     init: async f => {
-      f.querySelector('#psave').onclick = async () => shareOrDownload(await photoFile(p));
+      f.querySelector('#psave').onclick = async () => { const x = await photoFile(p); if (x) shareOrDownload(x); else toast('Only the small version is on this phone. The full one is in your backup with photos.', null, null, 5000); };
       const c = f.querySelector('#pcmp');
       if (c) c.onclick = () => { S.ui.cmp = { pose: p.pose, b: p.id }; closeSheet(); };
       const u = await blobUrl(p.id); if (u) f.querySelector('#pfull').src = u;

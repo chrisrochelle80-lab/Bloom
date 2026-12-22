@@ -1,6 +1,6 @@
 // The summary for appointments: on screen, as text, and as a PDF.
 import * as U from './util.js';
-import { S, L, F, med, injMeds, pillMeds, vol, doseOn, nextChange, onSchedule, adherence, top, freqText, siteName, LEVELS, wu, lu, sinceShot, shareOrDownload } from './core.js';
+import { S, L, F, med, injMeds, pillMeds, vol, doseOn, nextChange, onSchedule, adherence, top, freqText, siteName, LEVELS, wu, lu, sinceShot, rated, shareOrDownload } from './core.js';
 import { measuresAll, rolling } from './views.js';
 import { makePdf, wrap, width } from './pdf.js';
 import { roomy } from './charts.js';
@@ -73,7 +73,7 @@ function buildSummary(k) {
   if (sls.length) row('Sleep', `average ${U.r1(U.avg(sls.map(h => h.sleep)))} hours a night (${U.plural(sls.length, 'night')}, Apple Health)`);
   for (const m of s.measures) row(m.l, change(L('weekly'), r => r.meas?.[m.k], lu()));
   if (body.length) secs.push({ h: 'Body', rows: body });
-  const lw = L('weekly').find(inR);
+  const lw = rated().find(inR);
   if (lw) { const ch = s.areas.filter(a => lw.areas?.[a.k]?.lvl > 0).map(a => [a.l, `${LEVELS[lw.areas[a.k].lvl]}${lw.areas[a.k].note ? ': ' + lw.areas[a.k].note : ''}`]); if (ch.length) secs.push({ h: `Changes noticed (as of ${U.fmt(lw.date)})`, rows: ch }); }
   const qs = L('question').filter(q => !q.done).reverse();
   if (qs.length) secs.push({ h: 'Questions', rows: qs.map((q, i) => [`${i + 1}.`, q.text]) });

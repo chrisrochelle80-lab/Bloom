@@ -3,7 +3,7 @@ import * as U from './util.js';
 import { spark } from './charts.js';
 import { measuresAll, rolling, thenNow, rowText, ONE_OR_TWO } from './views.js';
 import { goalName, goalMetrics, amount, progress, times } from './goals.js';
-import { S, L, LEVELS, POSES, HAIR, item, top, after, monthMarks, recapTitle, arrivals, onSchedule, adherence, offDays, pillMeds } from './core.js';
+import { S, L, LEVELS, POSES, HAIR, item, top, after, monthMarks, recapTitle, arrivals, rated, onSchedule, adherence, offDays, pillMeds } from './core.js';
 const { $$, esc } = U;
 
 export function vRecap() {
@@ -36,17 +36,25 @@ export function vRecap() {
     spark(e, q.x.smooth ? rolling(p) : p, { x0: p[0][0], x1: q.to, step: q.x.step, span: q.x.span, ...(q.x.scale ? { min: 1, max: 5 } : {}) });
   }));
 
-  // Changes in the weekly body check, against the last one before this month.
-  const wk = L('weekly'), now = wk.find(r => r.date >= m.from && r.date <= late), was = now && wk.find(r => r.date < m.from);
+  // Changes in the weekly body check, against the last full one before this month.
+  const wk = L('weekly'), rt = rated(), now = rt.find(r => r.date >= m.from && r.date <= late), was = now && rt.find(r => r.date < m.from);
   const lvl = (r, a) => r?.areas?.[a.k]?.lvl || 0, changed = now ? S.set.areas.filter(a => lvl(now, a) !== lvl(was, a)) : [];
   const changes = changed.length ? `<section class="sec"><h2>Changes you noticed</h2>${changed.map(a => `<div class="it"><b class="grow">${esc(a.l)}</b><span class="sm">${was ? `<span class="mut">${LEVELS[lvl(was, a)]} to</span> ` : ''}${LEVELS[lvl(now, a)]}</span></div>`).join('')}</section>` : '';
 
-  // Good moments, in the order they happened.
-  const good = [...L('first').filter(inM).map(r => [r, r.title]), ...L('checkin').filter(r => inM(r) && r.win).map(r => [r, `“${r.win}”`])].sort((a, b) => a[0].date.localeCompare(b[0].date))
-    .map(([r, w]) => item(esc(w), U.fmt(r.date, { wd: 1 }), { a: 'edit', data: `data-id="${r.id}"`, cls: 'chev' }));
-  const moments = good.length ? `<section class="sec"><h2>Good moments</h2>${good.slice(0, 6).join('')}${good.length > 6 ? `<details><summary class="lnk">Show ${good.length - 6} more</summary>${good.slice(6).join('')}</details>` : ''}</section>` : '';
+  // The recap opens with the best thing from the month: a first, a good moment from the day you felt best, a goal
+  // reached, a mood that's up, or every shot on time.
+  const shots = L('injection').filter(inM), { ok, n } = onSchedule(shots), feel = r => r.scales?.mood || 0;
+  const one = L('first').find(inM), win = L('checkin').filter(r => inM(r) && r.win).sort((a, b) => feel(b) - feel(a))[0], got = L('goal').find(g => g.reached && g.reached >= m.from && g.reached < m.date);
+  const top1 = one ? [`A first, ${U.fmt(one.date)}`, one.title, 'edit', one.id] : win ? [`A good moment, ${U.fmt(win.date)}`, `“${win.win}”`, 'edit', win.id] : got ? ['You reached a goal', got.kind === 'num' ? goalName(got, goalMetrics().find(x => x.k === got.metric)) : got.title, 'goal', got.id]
+    : mood?.v.dir > 0 ? ['Since you started', 'Your mood is up'] : ok === n && n >= 3 ? ['This month', 'Every shot on schedule'] : null;
+  const best = !top1 ? '' : top1[2] ? `<button type="button" class="moment best ${top1[1].length > 90 ? 'long' : ''}" data-a="${top1[2]}" data-id="${top1[3]}"><em>${top1[0]}</em><b>${esc(top1[1])}</b></button>` : `<div class="moment best"><em>${top1[0]}</em><b>${top1[1]}</b></div>`;
 
-  const shots = L('injection').filter(inM), { ok, n } = onSchedule(shots), days = new Set(L('checkin').filter(inM).map(r => r.date)).size, hair = L('hair').filter(inM).length, light = L('light').filter(inM).length;
+  // The other good moments, in the order they happened.
+  const good = [...L('first').filter(inM).map(r => [r, r.title]), ...L('checkin').filter(r => inM(r) && r.win).map(r => [r, `“${r.win}”`])].filter(([r]) => r.id !== top1?.[3]).sort((a, b) => a[0].date.localeCompare(b[0].date))
+    .map(([r, w]) => item(esc(w), U.fmt(r.date, { wd: 1 }), { a: 'edit', data: `data-id="${r.id}"`, cls: 'chev' }));
+  const moments = good.length ? `<section class="sec"><h2>${one || win ? 'More good moments' : 'Good moments'}</h2>${good.slice(0, 6).join('')}${good.length > 6 ? `<details><summary class="lnk">Show ${good.length - 6} more</summary>${good.slice(6).join('')}</details>` : ''}</section>` : '';
+
+  const days = new Set(L('checkin').filter(inM).map(r => r.date)).size, hair = L('hair').filter(inM).length, light = L('light').filter(inM).length;
   const line = (h, sub, v) => `<div class="it"><span class="grow"><b>${h}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="val"><b>${v}</b></span></div>`;
   const routine = [
     shots.length && line('Shots', n ? (ok === n ? 'Every one on schedule' : `${ok} of ${n} on schedule`) : '', shots.length),
@@ -84,6 +92,7 @@ export function vRecap() {
   return `${top(recapTitle(m.k), 'milestones')}
     <div class="wrap"><p class="mut" style="margin-top:4px">${U.fmt(m.from)} to ${U.fmt(end, { year: 1 })}, and how it compares with when you started.</p>
     ${all.length > 1 ? `<div class="scroll chips" style="margin-top:14px">${[...all].reverse().map(x => `<button type="button" class="chip ${x === m ? 'on' : ''}" aria-pressed="${x === m}" data-a="rk" data-f="${x.k}">Month ${x.k}</button>`).join('')}</div>` : ''}
+    ${best}
     ${group('Add to this recap', missing)}
     ${parts || '<p class="empty">Nothing was logged this month.</p>'}
     ${latest ? `<p class="hint" style="margin-top:28px">Your next recap arrives on ${U.fmt(U.addMonths(S.set.startDate, m.k + 1), { wd: 1 })}.</p>` : ''}</div>`;
