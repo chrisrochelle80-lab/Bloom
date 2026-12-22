@@ -214,7 +214,7 @@ export function checkinForm(rec) {
     right: `<label class="when"><input type="date" name="date" value="${rec.date}" max="${t}" required aria-label="Date"></label>`,
     init: f => {
       const upd = () => { // the word under each scale follows your choice
-        for (const q of $$('.q5', f)) { const v = $('input:checked', q)?.value; $('small', q).textContent = v ? word(s.scales.find(x => x.k === q.dataset.k), +v) : 'Tap to rate'; }
+        for (const q of $$('.q5', f)) { const v = $('input:checked', q)?.value; $('small', q).textContent = v ? word(s.scales.find(x => x.k === q.dataset.k), +v) : ''; }
         const y = $$('[name=sym]:checked', f).map(i => i.value); $('#symsum', f).textContent = y.length ? y.join(', ') : 'Symptoms and changes you noticed';
         $('h1', f).textContent = f.date.value === today() || !f.date.value ? 'How was today?' : `How was ${U.fmt(f.date.value)}?`;
       };

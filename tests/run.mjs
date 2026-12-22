@@ -693,6 +693,46 @@ T('editing keeps what is no longer tracked', async () => {
   await track(true); await edit('w'); r = await rec('w'); eq('back in the form once tracked again', [r.meas.thigh, r.areas.odor], [22, { lvl: 2, note: 'milder' }]); await edit('w', () => p.fill('[name=m_thigh]', '')); eq('and can be cleared', 'thigh' in (await rec('w')).meas, false); eq('no errors', p.errs, []);
 });
 
+T('ratings show what each end means', async () => {
+  const p = await setup(await open(b, s.url)); await ev(p, ({ co }) => co.saveSet(d => { d.scales = [...d.scales.slice(0, 4), { k: 'mine', l: 'My own', lo: '', hi: '' }]; }));
+  await go(p, 'today'); await p.click('[data-a=checkin]'); const ends = k => p.locator(`.q5[data-k=${k}] .ends span`).allTextContents();
+  eq('both ends are named', [await ends('mood'), await ends('anxiety')], [['Low', 'Great'], ['Calm', 'Very anxious']]); eq('none for one without words', (await ends('mine')).length, 0); eq('nothing under the name yet', await p.textContent('.q5[data-k=anxiety] legend small'), '');
+  await p.click('.q5[data-k=anxiety] label:nth-child(5)'); await p.waitForTimeout(60); eq('the word follows the choice', await p.textContent('.q5[data-k=anxiety] legend small'), 'Very anxious'); const h = await p.locator('.q5[data-k=mood] label').first().evaluate(e => e.getBoundingClientRect().height); check('circles stay easy to tap', h >= 44, h);
+  await p.click('.q5[data-k=anxiety] label:nth-child(5)'); await p.waitForTimeout(60); eq('tapping again clears it', await p.textContent('.q5[data-k=anxiety] legend small'), ''); eq('no errors', p.errs, []);
+});
+
+T('the first weeks of Trends show what is still needed', async () => {
+  const p = await setup(await open(b, s.url), { start: day(-20) }), text = () => p.textContent('#view'), again = async () => { await go(p, 'more'); await go(p, 'trends'); return text(); }, put = l => ev(p, ({ co, U }, l) => co.commit({ put: l.map(({ d, ...r }) => ({ ...r, date: U.add(U.today(), -d) })) }), l), ci = (n, from = 1) => Array.from({ length: n }, (_, i) => ({ type: 'checkin', id: 'c' + (i + from), d: i + from, scales: { mood: 3 + i % 2 }, symptoms: [] }));
+  let t = await again(); check('starts with nothing', /Your trends start here/.test(t) && /Mood and mind0 of 14/.test(t) && /Measurements0 of 4/.test(t) && /Labs0 of 2/.test(t), t.slice(0, 400)); eq('no empty chart or ranges', await p.locator('#main, [data-a=range]').count(), 0);
+  await put([...ci(5), { type: 'weekly', id: 'w1', d: 8, meas: { waist: 34, hips: 38 }, areas: {} }, { type: 'lab', id: 'l1', d: 30, vals: { k: 4.2 } }, ...[25, 3, 2].map(d => ({ type: 'health', id: 'h' + d, d, weight: 170 }))]); t = await again();
+  check('counts what is there', /Mood and mind5 of 14/.test(t) && /Measurements1 of 4/.test(t) && /Labs1 of 2/.test(t), t.slice(0, 400)); eq('one mark for each', await p.locator('.start:first-of-type .pips .on').count(), 5); check('nothing logged is hidden', ['Weight', 'Waist', 'Potassium', 'Waist to hips'].every(x => t.includes(x)), t);
+  await p.click('[data-a=tsel][data-f=weight]'); await p.waitForSelector('#main svg'); t = await text(); check('any row still opens its chart', /your weight/.test(t) && /5 of 14/.test(t), t.slice(0, 300)); await ev(p, ({ S }) => { S.ui.tr = null; }); await again();
+  await p.click('.start [data-a=checkin]'); await p.click('.q5[data-k=mood] label:nth-child(4)'); await p.click('dialog [type=submit]'); await saved(p); t = await text(); check('a check-in counts straight away', /6 of 14/.test(t), t.slice(0, 200)); eq('and stops asking for today', await p.locator('.start [data-a=checkin]').count(), 0);
+  await put([{ type: 'lab', id: 'l2', d: 1, vals: { k: 4.4 } }]); t = await again(); check('labs step aside at two', !/of 2/.test(t) && /4\.2 to 4\.4/.test(t), t.slice(0, 900));
+  await put(ci(8, 6)); check('at 14 the real answer takes over', /Your mood/.test(await again()) && !/start here/.test(await text()), (await text()).slice(0, 200)); eq('with its chart', await p.locator('#main svg').count(), 1);
+  await ev(p, ({ co }) => co.commit({ del: co.L('checkin').map(r => r.id) })); await put([15, 22, 29].map((d, i) => ({ type: 'weekly', id: 'x' + i, d, meas: { waist: 34 }, areas: {} }))); check('four body checks are enough too', !/start here/.test(await again()), (await text()).slice(0, 200)); eq('no errors', p.errs, []);
+});
+
+T('a flower opens for every month', async () => {
+  const p = await setup(await open(b, s.url, { clock: '2026-12-21T12:00:00' }), { start: '2026-10-15' }), at = async d => { await ev(p, ({ co }, d) => co.saveSet(x => { x.startDate = d; }), d); await go(p, 'more'); await go(p, 'milestones'); return p.evaluate(() => [...document.querySelectorAll('.garden .wrap > .beds .bud')].map(e => [e.querySelector('b').textContent, e.querySelector('small').textContent, e.querySelectorAll('path.on').length, e.tagName].join('|'))); };
+  eq('two full, one opening, the rest to come', await at('2026-10-15'), ['Month 1|See recap|7|BUTTON', 'Month 2|See recap|7|BUTTON', 'Month 3|25 days to go|1|DIV', 'Month 4|Feb 15, 2027|0|DIV', 'Month 5|Mar 15, 2027|0|DIV', 'Month 6|Apr 15, 2027|0|DIV']);
+  await p.click('.bud >> nth=0'); await p.waitForFunction(() => /first month/.test(document.querySelector('h1')?.textContent)); eq('a finished one opens its recap', await p.textContent('h1'), 'Your first month');
+  let l = await at('2026-12-21'); eq('one petal on day 1', l[0], 'Month 1|31 days to go|1|BUTTON'); l = await at('2026-12-30'); eq('none before the start', [l[0], /starting December 30/.test(await p.textContent('.garden'))], ['Month 1|Jan 30, 2027|0|BUTTON', true]); l = await at('2026-11-22'); eq('nearly there', l[0], 'Month 1|1 day to go|7|BUTTON');
+  l = await at('2026-01-31'); eq('grows as the year does', [l.length, l[9]], [12, 'Month 10|See recap|7|BUTTON']); check('short months are fine', /^Month 11\|10 days to go\|[45]\|DIV$/.test(l[10]), l[10]);
+  l = await at('2025-12-21'); eq('a full year stays open at first', [l[0], await p.locator('.garden details[open] .bud path.on').count()], ['Month 13|31 days to go|1|DIV', 84]); l = await at('2024-10-15'); eq('then years fold away, newest first', [l[0].split('|')[0], await p.locator('.garden summary').allTextContents(), await p.locator('.garden details[open]').count()], ['Month 25', ['Year 2, 12 flowers', 'Year 1, 12 flowers'], 0]);
+  await p.click('.garden summary >> nth=1'); await p.click('.garden details[open] .bud >> nth=11'); await p.waitForFunction(() => document.querySelector('h1')?.textContent === 'Month 12'); await go(p, 'milestones'); await p.click('[data-a=first]'); eq('firsts can still be added', await p.locator('dialog[open] [name=title]').count(), 1); eq('no errors', p.errs, []);
+});
+
+T('good moments stand out in the journal', async () => {
+  const p = await setup(await open(b, s.url)), long = 'A long one. '.repeat(20).trim(); await ev(p, ({ co, U }, long) => co.commit({ put: [{ type: 'checkin', id: 'a', date: U.today(), scales: { mood: 4 }, symptoms: ['Headache'], win: 'Laughed <all> day', note: 'Slept in' }, { type: 'checkin', id: 'b', date: U.add(U.today(), -1), scales: { mood: 3 }, symptoms: [], win: '', note: 'Plain day' }, { type: 'checkin', id: 'c', date: U.add(U.today(), -2), scales: {}, symptoms: [], win: long, note: '' }, { type: 'first', id: 'f', date: U.today(), title: 'First swim', note: 'Cold water' }] }), long);
+  await go(p, 'journal'); eq('one card for each', (await p.locator('.moment b').allTextContents()).sort(), ['First swim', '“Laughed <all> day”', `“${long}”`].sort()); const c = await p.textContent('.moment[data-id=a]'); check('the rest of the check-in is still there', /Mood 4/.test(c) && /Headache/.test(c) && /Slept in/.test(c) && c.split('Laughed').length === 2, c); check('a plain day stays a plain row', await p.locator('.it.ent[data-id=b]').count() === 1, '');
+  eq('long ones are smaller', await p.locator('.moment.long').count(), 1); await p.fill('#jq', 'laughed'); await p.waitForTimeout(200); eq('search finds it', await p.locator('.moment').count(), 1); await p.click('.moment'); eq('and it opens', await p.inputValue('dialog [name=win]'), 'Laughed <all> day'); eq('no errors', p.errs, []);
+});
+
+T('page headers stay readable on paper', async () => {
+  const p = await setup(await open(b, s.url)); await go(p, 'summary'); const look = () => p.evaluate(() => { const c = getComputedStyle(document.querySelector('.top')); return [c.backgroundColor, c.color]; }); eq('white on green on screen', await look(), ['rgb(0, 103, 71)', 'rgb(255, 255, 255)']); await p.emulateMedia({ media: 'print' }); eq('black on white in print', await look(), ['rgba(0, 0, 0, 0)', 'rgb(0, 0, 0)']);
+});
+
 const t0 = Date.now(), names = Object.keys(tests).filter((_, i) => i % parts === part - 1);
 for (let i = 0; i < names.length; i += 5) await Promise.all(names.slice(i, i + 5).map(async n => { try { await Promise.race([tests[n](), new Promise((_, r) => setTimeout(() => r(new Error('took over 25 s')), 25000))]); } catch (e) { check(`${n}: ran`, false, e.message.split('\n').slice(0, 3).join(' ')); } }));
 const bad = results.filter(r => !r[0]);

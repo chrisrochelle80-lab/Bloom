@@ -7,7 +7,7 @@ import { DATA_VERSION } from './migrate.js';
 import { flower } from './views.js';
 import {
   S, L, F, ICON, shown, item, cap, find, med, injMeds, pillMeds, vol, doseOn, nextChange, regimens, nextDue, dosesLeft, pillDaysLeft, vials, expired, onSchedule, adherence, reschedule, milestones, top, after, sheet, toast,
-  commit, saveSet, saveFailed, rerender, DEF, INJ_NAMES, FREQ, SLOTS, WD, weekly, freqText, nextDueDay, LEVELS, wu, lu, shareOrDownload, sinceShot, clearDraft, monthMarks, recapTitle, arrivals, arrived, unread
+  commit, saveSet, saveFailed, rerender, DEF, INJ_NAMES, FREQ, SLOTS, WD, weekly, freqText, nextDueDay, LEVELS, wu, lu, shareOrDownload, sinceShot, clearDraft, monthMarks, arrivals, arrived, unread
 } from './core.js';
 import { labsDue, labNext, hairNext } from './care.js';
 import { lightWeek } from './regrow.js';
@@ -153,14 +153,27 @@ export function vAppts() {
 }
 
 // ---------- milestones ----------
+// A flower for every month since the start date. It grows with time alone, so there's nothing to keep up with.
+// Full years fold away, except in the month after they're completed.
+function garden(t) {
+  const start = S.set.startDate, done = monthMarks(t).length, year = Math.floor(done / 12), begun = t >= start;
+  const from = U.addMonths(start, done), to = U.addMonths(start, done + 1), left = U.diff(t, to), open = begun ? Math.max(1, Math.round(U.diff(from, t) / U.diff(from, to) * 7)) : 0;
+  const bud = k => {
+    const now = k === done + 1, tap = k <= done || k === 1, tag = tap ? 'button' : 'div';
+    return `<${tag} class="bud ${k <= done || now && begun ? '' : 'later'}" ${tap ? `type="button" data-a="recap" data-m="${k <= done ? k : 0}"` : ''}><span class="flower">${flower(7, k <= done ? 7 : now ? open : 0, '')}</span><b>Month ${k}</b><small>${k <= done ? 'See recap' : now && begun ? `${U.plural(left, 'day')} to go` : U.fmt(U.addMonths(start, k))}</small></${tag}>`;
+  };
+  const beds = (a, n) => `<div class="beds">${Array.from({ length: n }, (_, i) => bud(a + i + 1)).join('')}</div>`, here = done - year * 12;
+  return `<div class="garden"><div class="wrap"><p>${begun ? `A flower for every month since ${U.fmt(start, { long: 1 })}.` : `A flower for every month, starting ${U.fmt(start, { long: 1 })}.`}</p>
+    ${year ? `<h2>Year ${year + 1}</h2>` : ''}${beds(year * 12, Math.min(12, Math.max(6, Math.ceil((here + 1) / 3) * 3)))}
+    ${Array.from({ length: year }, (_, i) => year - 1 - i).map(y => `<details ${!here && y === year - 1 ? 'open' : ''}><summary>Year ${y + 1}, 12 flowers</summary>${beds(y * 12, 12)}</details>`).join('')}</div></div>`;
+}
 export function vMilestones() {
   const t = U.today(), ms = milestones().filter((m, i, a) => m.date <= t || a.findIndex(x => x.date > t) >= i - 2);
-  const fs = L('first'), mm = monthMarks(t).at(-1), ls = L('letter'), first = U.addMonths(S.set.startDate, 1);
-  return `${top('Milestones', 'more', '<button class="btn sm" data-a="first">Add a first</button>')}
+  const fs = L('first'), ls = L('letter');
+  return `${top('Milestones', 'more')}${garden(t)}
     <div class="wrap">
-    <section class="sec"><h2>Monthly recap</h2>${mm ? item(recapTitle(mm.k), 'Photos, mood, measurements and good moments, then and now', { a: 'recap', data: `data-m="${mm.k}"`, cls: 'chev' }) : item('Your first month', `Arrives ${U.fmt(first, { wd: 1, year: 1 })}`, { a: 'recap', data: 'data-m="0"', cls: 'chev' })}</section>
     <section class="sec"><div class="gh"><h2>Letters to yourself</h2><button class="lnk" data-a="letternew">Write one</button></div>${ls.length ? ls.map(l => item(`Written ${U.fmt(l.date, { year: 1 })}`, unread(l) ? 'Ready to open' : arrived(l) ? 'Opened' : `Sealed until ${U.fmt(arrivals(l)[0].date, { year: 1 })}`, { a: 'letter', data: `data-id="${l.id}"`, cls: 'chev' })).join('') : '<p class="empty">Write to the person you\'ll be. Bloom brings your letter back at 3, 6 and 12 months.</p>'}</section>
-    <section class="sec"><h2>Firsts</h2>${fs.length ? fs.map(f => item(esc(f.title), [`${U.fmt(f.date, { wd: 1 })}, ${U.dayLabel(S.set.startDate, f.date).toLowerCase()}`, f.note && esc(f.note)].filter(Boolean).join('<br>'), { a: 'edit', data: `data-id="${f.id}"`, cls: 'chev' })).join('') : '<p class="empty">The small moments are the ones you\'ll want to remember: the first time a stranger gets it right, the first time you catch yourself in a mirror and smile. Save them here.</p>'}</section>
+    <section class="sec"><div class="gh"><h2>Firsts</h2><button class="lnk" data-a="first">Add one</button></div>${fs.length ? fs.map(f => item(esc(f.title), [`${U.fmt(f.date, { wd: 1 })}, ${U.dayLabel(S.set.startDate, f.date).toLowerCase()}`, f.note && esc(f.note)].filter(Boolean).join('<br>'), { a: 'edit', data: `data-id="${f.id}"`, cls: 'chev' })).join('') : '<p class="empty">The small moments are the ones you\'ll want to remember: the first time a stranger gets it right, the first time you catch yourself in a mirror and smile. Save them here.</p>'}</section>
     <section class="sec"><h2>Your timeline</h2>${ms.map(m => `<div class="ms ${m.date <= t ? 'done' : ''}"><span class="d"></span><div><b>${m.label}</b><p class="xs mut">${U.fmt(m.date, { wd: 1, year: 1 })}</p></div><span class="sm ${m.date <= t ? 'mut' : 'b'}">${m.date <= t ? 'Reached' : U.rel(m.date)}</span></div>`).join('')}${shown('changes') ? '<a class="lnk out" href="#changes">See what usually changes when</a>' : ''}</section>
     </div>`;
 }

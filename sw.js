@@ -1,24 +1,24 @@
 // Written by tools/stamp.mjs from tools/sw.template.js. Don't edit sw.js by hand.
 // Bloom runs from one complete, checked copy of itself. A new version is downloaded in full beside
 // the old one and only takes over once every file has arrived and matches its fingerprint.
-const V = 'bloom-app-ae807d621d';
+const V = 'bloom-app-664dbb338f';
 const FILES = {
-  "app/app.css": "eb48f45215f25405",
+  "app/app.css": "5ae6f1a8c2e92770",
   "app/app.js": "179ea967f7bcccec",
   "app/backup.js": "132d947fcacaa367",
   "app/camera.js": "7f5beed754c4bf97",
   "app/care.js": "c492fce8effc57e3",
   "app/changes.js": "f286597d422c4ba9",
   "app/charts.js": "2fce6030ca26b5fe",
-  "app/core.js": "9888e1a51ccb964d",
+  "app/core.js": "f421639f268d1c70",
   "app/db.js": "350bab99caba180a",
   "app/font-license.txt": "15222412a95d7004",
   "app/font.woff2": "4c8b93f431d462c6",
-  "app/forms.js": "9344ee68fb514d50",
+  "app/forms.js": "ee742cd3dfa1e872",
   "app/goals.js": "5739be6a1f36451e",
   "app/lock.js": "d41437f81e45deba",
   "app/migrate.js": "6cd07c2eb5acb655",
-  "app/pages.js": "d0e0eddf26ddaf39",
+  "app/pages.js": "cdedf7a121696320",
   "app/papers.js": "d96dd554272dc62a",
   "app/pdf.js": "bf785ccaba7aedb6",
   "app/pitch.js": "bc4692d1f854d0b6",
@@ -26,7 +26,7 @@ const FILES = {
   "app/regrow.js": "87760fca5e5cb9a7",
   "app/summary.js": "edd0a69de3339348",
   "app/util.js": "286b8a07bd1ea7dd",
-  "app/views.js": "ec8602310a0345a4",
+  "app/views.js": "ba3cb1b3178e73fc",
   "app/voice.js": "f70f8b3df26444ad",
   "icons/apple-touch-icon.png": "1689da997b9e17fc",
   "icons/icon-192.png": "3080dde291e330d1",

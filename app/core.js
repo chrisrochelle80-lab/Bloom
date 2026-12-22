@@ -324,8 +324,8 @@ export const F = {
     return `<option value="${esc(val)}" ${String(val) === String(v ?? '') ? 'selected' : ''}>${esc(lab)}</option>`;
   }).join('')}</select></label>`,
   // 1 to 5, as circles that grow. Tap the chosen one again to clear it.
-  dots: (x, v) => `<fieldset class="q5 scale" data-k="${x.k}"><legend>${esc(x.l)}<small>${v ? esc(word(x, v)) : 'Tap to rate'}</small></legend><div class="dots">${[1, 2, 3, 4, 5].map(i =>
-    `<label><input type="radio" name="s_${x.k}" value="${i}" aria-label="${i}, ${esc(word(x, i))}" ${v === i ? 'checked data-was="1"' : ''}><i style="--s:${15 + i * 3.4}px"></i></label>`).join('')}</div></fieldset>`,
+  dots: (x, v) => `<fieldset class="q5 scale" data-k="${x.k}"><legend>${esc(x.l)}<small>${v ? esc(word(x, v)) : ''}</small></legend><div><div class="dots">${[1, 2, 3, 4, 5].map(i =>
+    `<label><input type="radio" name="s_${x.k}" value="${i}" aria-label="${i}, ${esc(word(x, i))}" ${v === i ? 'checked data-was="1"' : ''}><i style="--s:${15 + i * 3.4}px"></i></label>`).join('')}</div>${x.lo || x.hi ? `<div class="ends"><span>${esc(x.lo)}</span><span>${esc(x.hi)}</span></div>` : ''}</div></fieldset>`,
   // tap-to-pick scale; tap the chosen value again to clear it
   scale: (n, l, v, lo, hi, opts) => {
     opts ||= [1, 2, 3, 4, 5].map(i => [i, i]);

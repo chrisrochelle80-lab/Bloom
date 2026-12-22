@@ -150,7 +150,7 @@ function entry(r) {
   let h = '', p = [];
   switch (r.type) {
     case 'injection': { const m = med(r.medId); h = `Shot${r.volMl ? `, ${r.volMl} mL` : ''}${r.site ? ` in ${siteName(r.site)}` : ''}`; p = [[`${r.doseMg ?? '?'} mg ${m?.name || ''}`, r.time && U.fmtTime(r.time), r.pain != null && `pain ${r.pain} of 5`, ...(r.reactions || []).map(x => x.toLowerCase())].filter(Boolean).join(', '), r.notes]; break; }
-    case 'checkin': h = 'Check-in'; p = [s.scales.filter(x => r.scales?.[x.k] != null).slice(0, 5).map(x => `${x.l} ${r.scales[x.k]}`).join(', '), r.symptoms?.join(', '), r.win && `“${r.win}”`, r.note?.slice(0, 160) + (r.note?.length > 160 ? '…' : '')]; if (!r.note) p.pop(); break;
+    case 'checkin': h = 'Check-in'; p = [s.scales.filter(x => r.scales?.[x.k] != null).slice(0, 5).map(x => `${x.l} ${r.scales[x.k]}`).join(', '), r.symptoms?.join(', '), r.note?.slice(0, 160) + (r.note?.length > 160 ? '…' : '')]; if (!r.note) p.pop(); break;
     case 'weekly': { h = 'Body check'; const ms = [['weight', 'Weight', wu()], ...s.measures.map(m => [m.k, m.l, lu()])].filter(([k]) => r.meas?.[k] != null), ch = Object.values(r.areas || {}).filter(a => a.lvl > 0).length; p = [ms.slice(0, 5).map(([k, l, u]) => `${l} ${U.r1(r.meas[k])} ${u}`).join(', '), ch && `${U.plural(ch, 'change')} noticed`, r.note?.slice(0, 140)]; break; }
     case 'lab': h = 'Lab results'; p = [s.labs.filter(l => r.vals?.[l.k] != null).map(l => `${l.l} ${r.vals[l.k]} ${l.u}`).join(', '), r.note]; break;
     case 'appt': h = r.kind; p = [[r.time && U.fmtTime(r.time), r.provider].filter(Boolean).join(', '), r.notes?.slice(0, 160)]; break;
@@ -164,7 +164,10 @@ function entry(r) {
     case 'person': h = `Told ${r.title}`; p = [r.note]; break;
     case 'regimen': { const m = med(r.medId); h = 'Dose set'; p = [`${m?.name || ''} ${r.dose} mg every ${r.interval} days`]; break; }
   }
-  return item(esc(h), p.filter(Boolean).map(esc).join('<br>'), { a: 'edit', data: `data-id="${r.id}"`, cls: 'ent', pre: `<span class="ic ${r.type === 'injection' ? 'cyc' : ''}">${ICON[r.type]}</span>` });
+  const small = p.filter(Boolean).map(esc).join('<br>'), told = r.type === 'first' ? ['A first', r.title] : r.type === 'checkin' && r.win ? ['A good moment', `“${r.win}”`] : null;
+  // Good moments and firsts are what you'll want to find again, so they're the biggest thing on their day.
+  if (told) return `<button type="button" class="ent moment ${told[1].length > 90 ? 'long' : ''}" data-a="edit" data-id="${r.id}"><em>${told[0]}</em><b>${esc(told[1])}</b>${small ? `<small>${small}</small>` : ''}</button>`;
+  return item(esc(h), small, { a: 'edit', data: `data-id="${r.id}"`, cls: 'ent', pre: `<span class="ic ${r.type === 'injection' ? 'cyc' : ''}">${ICON[r.type]}</span>` });
 }
 // Everything written in an entry, for searching.
 function words(r) {
@@ -345,12 +348,21 @@ function sentence(x, tn, range) {
   if (tn.k === 1) return [head, each];
   return [head, `Your first ${tn.k} ${x.of} averaged ${tn.text(0)}${u}, your latest ${tn.kb} averaged ${tn.text(1)}${u}.${tn.dir ? '' : tape ? " A tape measure can't tell those apart." : " That's within the usual ups and downs."}`];
 }
+// Until there's enough for a first real comparison, how far along each kind is, instead of a nearly empty chart.
+function firstWeeks(all) {
+  const most = p => Math.max(0, ...all.filter(m => m.k.startsWith(p)).map(m => m.pts.length)), t = U.today(), s = S.set, mood = most('s:'), tape = most('m:'), labs = L('lab').filter(r => r.date <= t).length;
+  if (mood >= 14 || tape >= 4) return '';
+  const row = (h, n, of, why, a, go) => `<section class="start"><div class="gh"><h2>${h}</h2><span>${n} of ${of}</span></div><div class="pips" aria-hidden="true">${Array.from({ length: of }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div><p>${why}</p>${go ? `<button type="button" class="lnk" data-a="${a}">${go}</button>` : ''}</section>`;
+  return [s.scales.length && row('Mood and mind', mood, 14, 'After 14 check-ins, Bloom can tell a real change from an off day.', 'checkin', !L('checkin').some(r => r.date === t) && 'Check in for today'),
+    s.measures.length && row('Measurements', tape, 4, 'After 4 body checks, it can see past a slipping tape.', 'weekly', !L('weekly').some(r => r.date > U.add(t, -6)) && 'Do a body check'),
+    s.labs.length && labs < 2 && row('Labs', labs, 2, 'With 2 results, you can see what changed between them.', 'labadd', 'Add results')].filter(Boolean).join('');
+}
 const MANY = 260; // more single readings than this only blur the line
 export function vTrends() {
   const s = S.set, t = U.today(), tr = S.ui.tr ||= { range: 0, sel: '' }, all = measuresAll();
-  const x = all.find(m => m.k === tr.sel) || all.find(m => m.k === 's:mood') || all[0];
+  const early = firstWeeks(all), x = all.find(m => m.k === tr.sel) || (early ? null : all.find(m => m.k === 's:mood') || all[0]);
   const first = Math.min(...all.map(m => m.pts[0][0]), U.ms(t)), x0 = tr.range ? Math.max(first, U.ms(U.add(t, 1 - tr.range))) : first, x1 = U.ms(t);
-  const inR = r => U.ms(r.date) >= x0 && r.date <= t, tn = x && thenNow(x, x0), [h, p0] = sentence(x, tn, tr.range);
+  const inR = r => U.ms(r.date) >= x0 && r.date <= t, tn = x && thenNow(x, x0), [h, p0] = early && !x ? ['Your trends start here', 'Each check-in fills in a little more.'] : sentence(x, tn, tr.range);
   const goal = x && L('goal').find(g => g.kind === 'num' && live(g) && g.metric === x.k), gp = goal && progress(goal), aim = goal && amount(x, goal.target);
   const p = p0 + (goal && gp.cur != null ? gp.there ? ` That's your goal of ${aim}.` : ` Your goal is ${aim}.` : ''), aims = x && !goal && canAim(x) && shown('goals');
   // a stepped dose line carries on from before the range and up to today
@@ -389,13 +401,14 @@ export function vTrends() {
   const ir = injs.filter(inR), { ok, n } = onSchedule(ir), si = {}; for (const r of ir) if (r.site) si[r.site] = (si[r.site] || 0) + 1;
   const sites = Object.entries(si).sort((a, b) => b[1] - a[1]), adh = pillMeds().filter(m => m.slots.length).map(m => [m, adherence(m, U.add(t, -29), t)]).filter(q => q[1]);
 
-  return `<div class="wrap"><div class="say"><h1>${esc(h)}</h1><p>${esc(p)}</p></div>
-    <div class="chart" id="main" style="min-height:${x ? 216 : 0}px"></div>
+  return `<header class="say ${x ? '' : 'short'}"><div class="wrap"><h1>${esc(h)}</h1><p>${esc(p)}</p></div></header><div class="wrap">
+    ${x ? '<div class="chart" id="main" style="min-height:216px"></div>' : ''}
     ${x ? `<p class="hint">${[x.smooth && (x.pts.filter(q => q[0] >= x0).length > MANY ? 'Line is a 7-day average.' : `Line is a 7-day average, dots are single ${x.of}.`), ir.length && 'Pink petals are shots.', 'Drag to read a day.'].filter(Boolean).join(' ')}</p>` : ''}
     ${goal ? `<button type="button" class="lnk" data-a="goal" data-id="${goal.id}">See your goal</button>` : aims ? `<button type="button" class="lnk" data-a="goalfor" data-f="${esc(x.k)}">Set a goal for ${esc(x.l.toLowerCase())}</button>` : ''}
-    <div class="seg" style="margin-top:14px">${[[30, '30 days'], [90, '90 days'], [365, 'Year'], [0, 'All']].map(([v, l]) => `<button type="button" class="${tr.range === v ? 'on' : ''}" aria-pressed="${tr.range === v}" data-a="range" data-f="${v}">${l}</button>`).join('')}</div>
+    ${early && !x ? '' : `<div class="seg" style="margin-top:14px">${[[30, '30 days'], [90, '90 days'], [365, 'Year'], [0, 'All']].map(([v, l]) => `<button type="button" class="${tr.range === v ? 'on' : ''}" aria-pressed="${tr.range === v}" data-a="range" data-f="${v}">${l}</button>`).join('')}</div>`}
+    ${early}
     ${bt ? `<section class="sec"><h2>Between shots</h2><p class="sm">${esc(bt.text)}</p><div class="chart" id="cyc"></div><p class="hint">Averages across ${bt.n} shots. Pink is shot day, and the numbers are days after it.${bt.clear ? ' Worth telling your provider about if it keeps showing up.' : ''}</p></section>` : ''}
-    ${groups ? `<p class="hint" style="margin-top:26px">${ONE_OR_TWO}</p>${groups}` : ''}
+    ${groups && (!early || all.some(m => m.err && thenNow(m, x0))) ? `<p class="hint" style="margin-top:26px">${ONE_OR_TWO}</p>` : ''}${groups}
     ${x ? `<details id="nums"><summary class="lnk">Show ${esc(x.l.toLowerCase())} as a table</summary><table class="cmpt"><tbody></tbody></table></details>` : ''}
     ${heat}
     ${sym.length ? `<section class="sec"><h2>Symptoms</h2><p class="hint" style="margin:0 0 8px">Days noted, out of ${U.plural(cr.length, 'check-in')}.</p><div class="bars">${sym.map(([k, v]) => bar(k, v / cr.length * 100, v)).join('')}</div></section>` : ''}
