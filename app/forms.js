@@ -224,6 +224,9 @@ export function checkinForm(rec) {
   });
 }
 
+// Values saved for things that aren't tracked any more. They have no box in the form, so editing must carry them over.
+const untracked = (was, list) => Object.fromEntries(Object.entries(was || {}).filter(([k]) => !list.some(x => x.k === k)));
+
 // ---------- weekly body check ----------
 // Measuring the same place each time matters more than which place.
 const WHERE = { bust: 'fullest part', underbust: 'just below, snug', waist: 'narrowest part', belly: 'at your belly button', hips: 'widest part', thigh: 'widest part', arm: 'halfway, relaxed', shoulders: 'widest part' };
@@ -248,8 +251,8 @@ export function weeklyForm(rec) {
   sheet('Weekly body check', body, async fd => {
     const nr = {
       ...rec, date: fd.get('date'),
-      meas: Object.fromEntries(ms.map(m => [m.k, m.k === 'belly' ? both(fd.get('m_belly'), fd.get('belly2')) : U.num(fd.get('m_' + m.k))]).filter(([, v]) => v != null)),
-      areas: Object.fromEntries(s.areas.map(a => [a.k, { lvl: U.num(fd.get('a_' + a.k)), note: (fd.get('n_' + a.k) || '').trim() }]).filter(([, v]) => v.lvl != null || v.note)),
+      meas: { ...untracked(rec.meas, ms), ...Object.fromEntries(ms.map(m => [m.k, m.k === 'belly' ? both(fd.get('m_belly'), fd.get('belly2')) : U.num(fd.get('m_' + m.k))]).filter(([, v]) => v != null)) },
+      areas: { ...(isNew ? {} : untracked(rec.areas, s.areas)), ...Object.fromEntries(s.areas.map(a => [a.k, { lvl: U.num(fd.get('a_' + a.k)), note: (fd.get('n_' + a.k) || '').trim() }]).filter(([, v]) => v.lvl != null || v.note)) },
       note: fd.get('note').trim()
     };
     await put(nr); rerender(); toast('Body check saved');
@@ -277,7 +280,7 @@ export function labForm(rec, date) {
     <div class="grid2">${S.set.labs.map(l => F.num('l_' + l.k, `${esc(l.l)} (${esc(l.u)})`, rec.vals?.[l.k])).join('')}</div>
     ${F.area('note', 'Notes', rec.note, 'placeholder="What did your provider say?"')}`;
   sheet(isNew ? 'Add lab results' : 'Lab results', body, async fd => {
-    const nr = { ...rec, date: fd.get('date'), timing: fd.get('timing'), note: fd.get('note').trim(), vals: Object.fromEntries(S.set.labs.map(l => [l.k, U.num(fd.get('l_' + l.k))]).filter(([, v]) => v != null)) };
+    const nr = { ...rec, date: fd.get('date'), timing: fd.get('timing'), note: fd.get('note').trim(), vals: { ...untracked(rec.vals, S.set.labs), ...Object.fromEntries(S.set.labs.map(l => [l.k, U.num(fd.get('l_' + l.k))]).filter(([, v]) => v != null)) } };
     await put(nr); rerender(); toast('Lab results saved');
   }, {
     draft: { type: 'lab', id: rec.id }, del: isNew ? null : deleter(rec, 'Lab results'),

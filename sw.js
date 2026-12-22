@@ -1,7 +1,7 @@
 // Written by tools/stamp.mjs from tools/sw.template.js. Don't edit sw.js by hand.
 // Bloom runs from one complete, checked copy of itself. A new version is downloaded in full beside
 // the old one and only takes over once every file has arrived and matches its fingerprint.
-const V = 'bloom-app-baa6e41965';
+const V = 'bloom-app-ae807d621d';
 const FILES = {
   "app/app.css": "eb48f45215f25405",
   "app/app.js": "179ea967f7bcccec",
@@ -14,7 +14,7 @@ const FILES = {
   "app/db.js": "350bab99caba180a",
   "app/font-license.txt": "15222412a95d7004",
   "app/font.woff2": "4c8b93f431d462c6",
-  "app/forms.js": "769ab109eaf59d88",
+  "app/forms.js": "9344ee68fb514d50",
   "app/goals.js": "5739be6a1f36451e",
   "app/lock.js": "d41437f81e45deba",
   "app/migrate.js": "6cd07c2eb5acb655",
