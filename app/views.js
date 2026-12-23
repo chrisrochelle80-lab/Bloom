@@ -1,11 +1,10 @@
 // Main screens: Today, Journal, Photos, Compare, Trends.
 import * as U from './util.js';
-import { lineChart, spark, cycleChart, rangeWord, rangeBar } from './charts.js';
 import {
-  S, L, med, injMeds, pillMeds, vol, doseOn, regimens, nextDue, lastInj, suggestSite, siteName, siteLong, activeVial, vials, expired, longOpen, dosesLeft, pillDaysLeft, planOn, drafts, draftKey, cap, onSchedule, adherence, milestones, poseName, POSES, HAIR,
-  LEVELS, ICON, word, monthMarks, recapTitle, arrivals, arrived, unread, shotLately, backupDue, item, top, shown, wu, lu, standalone, suggests, rated, fullDue, blobUrl, after, rerender, weekly, dueOn, nextDueDay
+  S, L, med, injMeds, pillMeds, vol, doseOn, regimens, nextDue, lastInj, suggestSite, siteName, siteLong, activeVial, vials, expired, longOpen, dosesLeft, pillDaysLeft, planOn, drafts, draftKey, cap, milestones, poseName, POSES, HAIR,
+  ICON, word, monthMarks, recapTitle, arrivals, arrived, unread, shotLately, backupDue, item, top, shown, wu, lu, standalone, suggests, fullDue, blobUrl, after, rerender, weekly, dueOn, nextDueDay
 } from './core.js';
-import { goalRows, goalsMet, canAim, amount, progress, live } from './goals.js';
+import { goalRows, goalsMet, amount } from './goals.js';
 import { labRows, hairRows, hairWords, lowNote } from './care.js';
 import { voiceRows, voiceWords } from './voice.js';
 import { bright } from './resonance.js';
@@ -284,21 +283,6 @@ export function rolling(pts) {
   let from = 0, sum = 0;
   return pts.map(([t, v], i) => { sum += v; while (pts[from][0] <= t - 7 * 864e5) sum -= pts[from++][1]; return [t, sum / (i - from + 1)]; });
 }
-// How something runs between shots: the average for each day since the last one. Only with four shots and
-// at least three readings for every day, and it only says there's a pattern when the gap is bigger than the
-// usual ups and downs would give by chance (roughly a 5% Tukey test across the days).
-function between(x, x0) {
-  const m = injMeds(), every = m.length === 1 && doseOn(m[0]).interval;
-  if (!every || every < 4 || every > 14 || x.ends || x.two) return null;
-  const shots = L('injection').filter(r => r.medId === m[0].id).map(r => U.ms(r.date)).reverse(), days = Array.from({ length: every }, () => []), seen = new Set(); let i = -1;
-  for (const [t, v] of x.pts) { while (shots[i + 1] <= t) i++; if (t < x0 || i < 0) continue; const d = Math.round((t - shots[i]) / 864e5); if (d < every) { days[d].push(v); seen.add(i); } }
-  if (seen.size < 4 || days.some(l => l.length < 3)) return null;
-  const av = days.map(U.avg), hi = av.indexOf(Math.max(...av)), lo = av.indexOf(Math.min(...av));
-  const inside = Math.sqrt(U.avg(days.flatMap((l, d) => l.map(v => (v - av[d]) ** 2))) * days.flat().length / (days.flat().length - every));
-  const clear = av[hi] - av[lo] > Math.max(x.near, (3 + .7 * Math.log(every)) * inside / Math.sqrt(Math.min(days[hi].length, days[lo].length)));
-  const say = d => d === 0 ? 'on shot day' : `${U.plural(d, 'day')} after a shot`;
-  return { av, hi, lo, n: seen.size, clear, text: clear ? `${x.noun} is usually highest ${say(hi)} (${show(x, av[hi])}) and lowest ${say(lo)} (${show(x, av[lo])}).` : `No clear pattern so far. ${x.noun} changes more from day to day than it does with the time since a shot.` };
-}
 const NOUN = { body: 'Feeling at home in your body', sensitivity: 'Your emotional sensitivity' };
 
 // Proportions, worked out from two measurements in the same weekly body check. good says which way means more
@@ -357,9 +341,11 @@ export function thenNow(x, x0, x1 = Infinity, most = Infinity) {
 // The numbers at the end of a row. Two when there's a clear change (labs and doses always show both), otherwise one.
 export const rowText = (x, v) => v.dir || !x.err ? `<em>${v.text(0)} to</em> ${v.text(1)}` : v.dir === 0 ? `<em>about</em> ${v.text(1)}` : v.text(1);
 export const ONE_OR_TWO = "Two numbers mean a clear change. One means there isn't a clear change, or it's too early to tell.";
-function sentence(x, tn, range) {
-  const started = U.today() >= S.set.startDate, last = { 30: 'the last 30 days', 90: 'the last 90 days', 365: 'the last year' }[range], over = range ? `over ${last}` : started ? 'since you started' : 'so far';
-  if (!tn) return ['Your trends will show here', x ? `${x.l} needs at least two ${x.of || 'entries'} in this range.` : 'Do a few daily check-ins, or bring in Apple Health from More.'];
+const LAST = { 30: 'the last 30 days', 90: 'the last 90 days', 365: 'the last year' };
+export const overFor = range => range ? `over ${LAST[range]}` : U.today() >= S.set.startDate ? 'since you started' : 'so far';
+export function sentence(x, tn, range, n) {
+  const last = LAST[range], over = overFor(range);
+  if (!tn) { const of = x.of || (x.lab ? 'results' : 'entries'); return [n ? `Only one ${of.replace(/s$/, '')} in ${last}` : `No ${of} in ${last}`, `Choose a longer time to see ${x.noun.replace(/^./, c => c.toLowerCase())}.`]; }
   const day = m => U.fmt(U.ymd(new Date(m))), u = x.unit ? ` ${x.unit}` : '', name = x.noun.replace(/^./, c => c.toLowerCase());
   const each = `${tn.text(0)}${u} on ${day(tn.ta)}, ${tn.text(1)}${u} on ${day(tn.tb)}.`, tape = x.g === 'Shape' || x.few === 4;
   if (tn.dir == null) return [
@@ -370,87 +356,4 @@ function sentence(x, tn, range) {
   if (x.lab) { const { lo, hi } = x.lab, where = lo == null && hi == null ? '' : lo != null && tn.b < lo ? `, below your target of ${lo} to ${hi ?? '…'}` : hi != null && tn.b > hi ? `, above your target of ${lo ?? 0} to ${hi}` : ', inside your target'; return [head, `${tn.text(0)}${u} on ${day(tn.ta)}. ${tn.text(1)}${u} on ${day(tn.tb)}${where}.`]; }
   if (tn.k === 1) return [head, each];
   return [head, `Your first ${tn.k} ${x.of} averaged ${tn.text(0)}${u}, your latest ${tn.kb} averaged ${tn.text(1)}${u}.${tn.dir ? '' : tape ? " A tape measure can't tell those apart." : " That's within the usual ups and downs."}`];
-}
-// Until there's enough for a first real comparison, how far along each kind is, instead of a nearly empty chart.
-function firstWeeks(all) {
-  const most = p => Math.max(0, ...all.filter(m => m.k.startsWith(p)).map(m => m.pts.length)), t = U.today(), s = S.set, mood = most('s:'), tape = most('m:'), labs = L('lab').filter(r => r.date <= t).length;
-  if (mood >= 14 || tape >= 4) return '';
-  const row = (h, n, of, why, a, go) => `<section class="start"><div class="gh"><h2>${h}</h2><span>${n} of ${of}</span></div><div class="pips" aria-hidden="true">${Array.from({ length: of }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div><p>${why}</p>${go ? `<button type="button" class="lnk" data-a="${a}">${go}</button>` : ''}</section>`;
-  return [s.scales.length && row('Mood and mind', mood, 14, 'After 14 check-ins, Bloom can tell a real change from an off day.', 'checkin', !L('checkin').some(r => r.date === t) && 'Check in for today'),
-    s.measures.length && row('Measurements', tape, 4, 'After 4 body checks, it can see past a slipping tape.', 'weekly', !L('weekly').some(r => r.date > U.add(t, -6)) && 'Do a body check'),
-    s.labs.length && labs < 2 && row('Labs', labs, 2, 'With 2 results, you can see what changed between them.', 'labadd', 'Add results')].filter(Boolean).join('');
-}
-// Waist to hips is the one shape ratio with averages worth showing: 0.88 for women and 0.96 for men, each give or take
-// 0.08, in a US survey of 16,000 adults. A step is about what a first year does. It stops off at 0.96, then at 0.88.
-const CURVE = { from: .96, to: .88, ends: [1.12, .72], near: .02, each: ['Over 0.96', '0.88 to 0.96', 'Under 0.88'] };
-const nextStep = v => v < .895 ? null : U.r2(Math.max(v > .975 ? .96 : .88, v - .04));
-function curve(x, tn, goal) {
-  const told = tn && tn.dir != null, last = x.pts.at(-1)[1], now = U.r2(told ? tn.b : last), aim = goal ? goal.target : nextStep(now), { held, solved, at, solve } = x.ratio, inch = n => `${U.r1(n)} ${lu()}`;
-  return `<section class="sec"><h2>Where that falls</h2><p>${now.toFixed(2)} is in the ${rangeWord(CURVE, now)}.${x.pts.length === 1 ? " That's your starting point." : ''}</p>${rangeBar(CURVE, now, { was: told ? U.r2(tn.a) : null, aim, aimed: goal ? 'Goal' : 'Next step' })}
-    ${goal ? '' : `<p style="margin-top:14px">${aim ? `A good next step is <b>${aim.toFixed(2)}</b>. With ${held} at ${inch(at)}, that's ${solved} of ${inch(solve(aim))}, or a little more if your hips grow.` : "There's no need to aim lower than this."}</p>`}
-    ${!goal && shown('goals') ? `<button type="button" class="lnk" data-a="goalfor" data-f="${x.k}" ${aim ? `data-v="${aim}"` : ''}>Set a goal for waist to hips</button>` : ''}
-    <details><summary class="lnk">What this number means</summary><p>It's your waist divided by your hips, so lower means more curve. In a large US survey, women averaged 0.88 and men 0.96. About half of women are under 0.88, half of men are over 0.96, and a third of each are in between.</p>
-      <p style="margin-top:8px">In one study of estrogen-based care, it went down by about 0.03 in the first year, mostly because hips grew.</p>
-      <p style="margin-top:8px">There's no ideal number. You may see 0.7 called one, but very few women are near it.</p>
-      <a class="lnk out" href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5825095/table/pone.0193368.t001" target="_blank" rel="noopener noreferrer">See the survey</a></details></section>`;
-}
-const MANY = 260; // more single readings than this only blur the line
-export function vTrends() {
-  const s = S.set, t = U.today(), tr = S.ui.tr ||= { range: 0, sel: '' }, all = measuresAll();
-  const early = firstWeeks(all), x = all.find(m => m.k === tr.sel) || (early ? null : all.find(m => m.k === 's:mood') || all[0]);
-  const first = Math.min(...all.map(m => m.pts[0][0]), U.ms(t)), x0 = tr.range ? Math.max(first, U.ms(U.add(t, 1 - tr.range))) : first, x1 = U.ms(t);
-  const inR = r => U.ms(r.date) >= x0 && r.date <= t, tn = x && thenNow(x, x0), [h, p0] = early && !x ? ['Your trends start here', 'Each check-in fills in a little more.'] : sentence(x, tn, tr.range);
-  const goal = x && L('goal').find(g => g.kind === 'num' && live(g) && g.metric === x.k), gp = goal && progress(goal), aim = goal && amount(x, goal.target);
-  const p = p0 + (goal && gp.cur != null ? gp.there ? ` That's your goal of ${aim}.` : ` Your goal is ${aim}.` : ''), aims = x && !goal && canAim(x) && shown('goals');
-  // a stepped dose line carries on from before the range and up to today
-  const cut = m => { const l = m.pts.filter(q => q[0] >= x0); if (!m.step) return l; const b = m.pts.filter(q => q[0] < x0).at(-1); const out = b ? [[x0, b[1]], ...l] : l; return out.length ? [...out, [x1, out.at(-1)[1]]] : out; };
-  const injs = L('injection').filter(r => r.date <= t).reverse(), shots = injs.map(r => U.ms(r.date)), bt = x && between(x, x0);
-
-  after(() => {
-    const el = $('#main'); if (!el || !x) return;
-    if (bt) cycleChart($('#cyc'), { av: bt.av, hi: bt.clear ? bt.hi : -1, lo: bt.clear ? bt.lo : -1, span: x.scale ? 2 : x.near * 6, max: x.scale && 5, min: x.scale && 1, fmt: v => show(x, v), label: bt.av.map((v, d) => `${d ? U.plural(d, 'day') + ' after' : 'Shot day'} ${show(x, v)}`).join(', ') });
-    const raw = cut(x), two = x.two?.filter(q => q[0] >= x0), num = v => show(x, v);
-    lineChart(el, {
-      series: two?.length ? [{ pts: raw, name: 'top number' }, { pts: two, name: 'bottom number', dash: true }] : [x.smooth ? { pts: rolling(raw), raw, faint: raw.length > MANY } : { pts: raw }],
-      x0, x1, shots, start: U.ms(s.startDate), step: x.step, unit: x.unit, span: x.span, fmt: num, label: `${h}. ${p}`, empty: 'Nothing in this range.',
-      ...(x.scale ? { min: .8, max: 5.1, ticks: [[1, x.scale.lo || '1'], [2, ''], [3, ''], [4, ''], [5, x.scale.hi || '5']], fmt: v => Number.isInteger(v) ? String(v) : v.toFixed(1) } : {}), ...(x.lab ? { band: [x.lab.lo, x.lab.hi] } : {}), ...(goal ? { goal: goal.target } : {})
-    });
-    $$('.sp').forEach(e => { const m = all.find(q => q.k === e.dataset.k); spark(e, m.smooth ? rolling(cut(m)) : cut(m), { x0, x1, step: m.step, span: m.span, ...(m.scale ? { min: 1, max: 5 } : {}) }); });
-    const tb = $('#nums'); if (tb) tb.ontoggle = () => { if (tb.open) $('tbody', tb).innerHTML = [...cut(x)].reverse().slice(0, 120).map(q => `<tr><td>${U.fmt(U.ymd(new Date(q[0])), { wd: 1 })}</td><td class="n">${num(q[1])}${x.two ? '/' + (two.find(z => z[0] === q[0])?.[1] ?? '–') : ''} ${esc(x.unit || '')}</td></tr>`).join(''); };
-  });
-
-  const groups = ['Mind and mood', 'Body', 'Shape', 'Labs', 'Dose'].map(g => {
-    const rows = all.filter(m => m.g === g).map(m => {
-      const v = thenNow(m, x0), l = m.pts.filter(q => q[0] >= x0).at(-1), low = l && m.two?.find(q => q[0] === l[0])?.[1], one = l ? show(m, l[1]) + (low ? `/${low}` : '') : '';
-      return `<button class="m" type="button" data-a="tsel" data-f="${m.k}" aria-pressed="${m === x}"><b>${esc(m.l)}</b><span class="sp" data-k="${m.k}"></span><span>${v ? rowText(m, v) : one}</span></button>`;
-    });
-    return rows.length ? `<section class="sec"><h2>${g}</h2>${rows.join('')}${g === 'Shape' ? '<p class="hint">One measurement divided by the other, from your weekly body check. A lower number next to your hips, or a higher bust to waist, means more curve.</p>' : ''}</section>` : '';
-  }).join('');
-
-  const wks = rated().filter(inR).reverse().slice(-12), areas = s.areas.filter(a => wks.some(w => w.areas?.[a.k]?.lvl > 0));
-  const heat = areas.length ? `<section class="sec"><h2>Changes you've noticed</h2><div class="heat" style="grid-template-columns:minmax(6.5em,9.5em) repeat(${wks.length},minmax(0,1fr))">
-    ${areas.map(a => `<div class="l">${esc(a.l)}</div>${wks.map(w => { const v = w.areas?.[a.k]?.lvl; return `<div class="c" role="img" aria-label="${U.fmt(w.date)}: ${v != null ? LEVELS[v] : 'not noted'}">${v ? `<i style="opacity:${[0, .35, .65, 1][v]}"></i>` : ''}</div>`; }).join('')}`).join('')}</div>
-    <p class="key"><span><i style="opacity:.35"></i>Slight</span><span><i style="opacity:.65"></i>Noticeable</span><span><i></i>Big</span></p><p class="hint">Each column is one weekly body check, ${U.fmt(wks[0].date)} to ${U.fmt(wks.at(-1).date)}.</p>${shown('changes') ? '<a class="lnk out" href="#changes">See what usually changes when</a>' : ''}</section>` : '';
-
-  const cr = L('checkin').filter(inR), sc = {}; for (const c of cr) for (const y of c.symptoms || []) sc[y] = (sc[y] || 0) + 1;
-  const sym = Object.entries(sc).sort((a, b) => b[1] - a[1]).slice(0, 8);
-  const bar = (l, pct, v) => `<div><span>${esc(l)}</span><span class="tr"><i style="width:${pct}%"></i></span><span>${v}</span></div>`;
-  const ir = injs.filter(inR), { ok, n } = onSchedule(ir), si = {}; for (const r of ir) if (r.site) si[r.site] = (si[r.site] || 0) + 1;
-  const sites = Object.entries(si).sort((a, b) => b[1] - a[1]), adh = pillMeds().filter(m => m.slots.length).map(m => [m, adherence(m, U.add(t, -29), t)]).filter(q => q[1]?.due), away = Math.max(0, ...adh.map(q => q[1].off));
-
-  return `<header class="say ${x ? '' : 'short'}"><div class="wrap"><h1>${esc(h)}</h1><p>${esc(p)}</p></div></header><div class="wrap">
-    ${x ? '<div class="chart" id="main" style="min-height:216px"></div>' : ''}
-    ${x ? `<p class="hint">${[x.smooth && (x.pts.filter(q => q[0] >= x0).length > MANY ? 'Line is a 7-day average.' : `Line is a 7-day average, dots are single ${x.of}.`), ir.length && 'Pink petals are shots.', 'Drag to read a day.'].filter(Boolean).join(' ')}</p>` : ''}
-    ${goal ? `<button type="button" class="lnk" data-a="goal" data-id="${goal.id}">See your goal</button>` : aims && x.k !== 'r:waist-hips' ? `<button type="button" class="lnk" data-a="goalfor" data-f="${esc(x.k)}">Set a goal for ${esc(x.l.toLowerCase())}</button>` : ''}
-    ${early && !x ? '' : `<div class="seg" style="margin-top:14px">${[[30, '30 days'], [90, '90 days'], [365, 'Year'], [0, 'All']].map(([v, l]) => `<button type="button" class="${tr.range === v ? 'on' : ''}" aria-pressed="${tr.range === v}" data-a="range" data-f="${v}">${l}</button>`).join('')}</div>`}
-    ${x?.k === 'r:waist-hips' ? curve(x, tn, goal) : ''}
-    ${early}
-    ${bt ? `<section class="sec"><h2>Between shots</h2><p class="sm">${esc(bt.text)}</p><div class="chart" id="cyc"></div><p class="hint">Averages across ${bt.n} shots. Pink is shot day, and the numbers are days after it.${bt.clear ? ' Worth telling your provider about if it keeps showing up.' : ''}</p></section>` : ''}
-    ${groups && (!early || all.some(m => m.err && thenNow(m, x0))) ? `<p class="hint" style="margin-top:26px">${ONE_OR_TWO}</p>` : ''}${groups}
-    ${x ? `<details id="nums"><summary class="lnk">Show ${esc(x.l.toLowerCase())} as a table</summary><table class="cmpt"><tbody></tbody></table></details>` : ''}
-    ${heat}
-    ${sym.length ? `<section class="sec"><h2>Symptoms</h2><p class="hint" style="margin:0 0 8px">Days noted, out of ${U.plural(cr.length, 'check-in')}.</p><div class="bars">${sym.map(([k, v]) => bar(k, v / cr.length * 100, v)).join('')}</div></section>` : ''}
-    ${ir.length ? `<section class="sec"><h2>Shots</h2><p class="sm">${U.plural(ir.length, 'shot')} logged${n ? `, ${ok === n ? 'every one' : `${ok} of ${n}`} on schedule` : ''}.</p>${sites.length ? `<div class="bars" style="margin-top:8px">${sites.map(([k, v]) => bar(siteName(k).replace(/^./, c => c.toUpperCase()), v / sites[0][1] * 100, v)).join('')}</div>` : ''}</section>` : ''}
-    ${adh.length ? `<section class="sec"><h2>Pills taken</h2><p class="hint" style="margin:0 0 8px">Last 30 days, or since you started each one.${away ? ` ${U.plural(away, 'day')} with nothing logged ${away === 1 ? 'is' : 'are'} left out.` : ''}</p><div class="bars">${adh.map(([m, a]) => bar(m.name, a.pct, a.pct + '%')).join('')}</div><button class="lnk" data-a="pillday">Tick pills for a past day</button></section>` : ''}
-  </div>`;
 }

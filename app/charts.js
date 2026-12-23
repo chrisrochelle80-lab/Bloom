@@ -11,17 +11,24 @@ const num = v => Math.abs(v) >= 100 ? String(Math.round(v)) : String(+v.toFixed(
 // A chart covers at least this much, so a small change doesn't look like a cliff.
 export const roomy = (lo, hi, span = 0) => { const more = Math.max(0, span - (hi - lo)) / 2; return [lo - more, hi + more]; };
 
+// Three to seven round numbers that fall between two others, to label a scale with.
+export function rounds(lo, hi, least = 0) {
+  const size = 10 ** Math.floor(Math.log10((hi - lo) / 3)), by = Math.max(least, [1, 2, 5, 10].map(n => n * size).filter(s => Math.floor(hi / s + 1e-9) - Math.ceil(lo / s - 1e-9) < 7)[0]), out = [];
+  for (let n = Math.ceil(lo / by - 1e-9); n * by <= hi + by * 1e-9; n++) out.push(+(n * by).toFixed(6));
+  return out;
+}
+
 // o: { series: [{ pts: [[ms, v]], raw: [[ms, v]], dash, name }], x0, x1, min, max, ticks: [[v, label]], band, goal, span, shots: [ms], start, step, fmt, unit, label }
 export function lineChart(el, o) {
   const all = o.series.flatMap(s => [...s.pts, ...(s.raw || [])]);
   if (!all.length) { el.innerHTML = `<p class="empty">${esc(o.empty || 'Nothing here yet.')}</p>`; return; }
-  const W = Math.max(240, el.clientWidth || 320), z = zoom(), H = 216, B = o.shots ? 36 + 16 * z : 12 + 16 * z, T = o.ticks ? 8 + 16 * z : 14, f = o.fmt || num;
+  const W = Math.max(240, el.clientWidth || 320), z = zoom(), H = o.h || 216, B = o.shots ? 36 + 16 * z : 12 + 16 * z, T = o.ticks ? 8 + 16 * z : 14, f = o.fmt || num;
   let x0 = o.x0 ?? Math.min(...all.map(p => p[0])), x1 = o.x1 ?? Math.max(...all.map(p => p[0]));
   if (x1 - x0 < 6 * DAY) x0 = x1 - 6 * DAY;
   const ys = all.map(p => p[1]).concat([...(o.band || []), o.goal].filter(v => v != null));
   let y0 = o.min ?? Math.min(...ys), y1 = o.max ?? Math.max(...ys);
   if (o.min == null) { [y0, y1] = roomy(y0, y1, o.span); const pad = (y1 - y0) * .14 || Math.max(1, Math.abs(y1) * .02); y0 -= pad; y1 += pad; }
-  const ticks = o.ticks || [0, 1, 2, 3].map(i => { const v = y0 + (y1 - y0) * (i + .35) / 3.7; return [v, f(v)]; });
+  const ticks = o.ticks || rounds(y0, y1, o.whole ? 1 : 0).map(v => [v, f(v)]);
   const L = o.ticks ? 4 : 8 + Math.max(...ticks.map(t => t[1].length)) * 7.4 * z, R = W - 10;
   const X = t => L + (t - x0) / (x1 - x0) * (R - L), Y = v => T + (y1 - v) / (y1 - y0) * (H - T - B);
   let g = '', words = ''; // words are drawn last, so they stay readable over the line
@@ -52,7 +59,7 @@ export function lineChart(el, o) {
     if (!i && !o.step && o.series.length === 1 && pts.length > 1) g += `<path d="${path(pts)}L${X(end[0]).toFixed(1)},${H - B}L${X(pts[0][0]).toFixed(1)},${H - B}Z" fill="var(--act)" opacity=".07"/>`;
     if (s.raw && !s.faint) g += s.raw.map(p => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="2.4" fill="var(--act)" opacity=".28"/>`).join('');
     g += `<path d="${path(pts)}" fill="none" stroke="var(--act)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" ${s.dash ? 'stroke-dasharray="2 7"' : ''}/>`;
-    if (!s.raw && pts.length < 25 && !o.step) g += pts.slice(0, -1).map(p => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="4" fill="var(--act)" stroke="var(--bg)" stroke-width="2"/>`).join('');
+    if (!s.raw && (R - L) / pts.length > 18 && !o.step) g += pts.slice(0, -1).map(p => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="4" fill="var(--act)" stroke="var(--bg)" stroke-width="2"/>`).join('');
     g += `<circle cx="${X(end[0])}" cy="${Y(end[1])}" r="6" fill="var(--act)" stroke="var(--bg)" stroke-width="2.5"/>`;
     if (s.name) words += `<text x="${L + 4}" y="${Y(pts[0][1]) - 9}">${esc(s.name)}</text>`;
   }

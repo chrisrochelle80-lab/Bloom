@@ -50,5 +50,8 @@ export const ev = (p, f, arg) => p.evaluate(async ([src, a]) => {
   return (0, eval)(`(${src})`)({ co, U, DB, S: co.S }, a);
 }, [f.toString(), arg]);
 export const go = async (p, h) => { await p.evaluate(h => { location.hash = h; }, h); await p.waitForTimeout(80); };
+// One measurement's page, opened the way a person does it: Trends, its tab, then its row.
+export const tab = async (p, k) => { await go(p, 'trends'); await p.click(`.tgrp [data-f=${k}]`); };
+export const trend = async (p, k) => { await tab(p, { s: 'mind', m: 'shape', r: 'shape', l: 'labs', d: 'doses' }[/^(\w):/.exec(k)?.[1]] || 'body'); await p.click(`.tm[data-f="${k}"]`); await p.waitForTimeout(80); };
 export const hide = (p, h) => p.evaluate(h => { Object.defineProperty(document, 'hidden', { value: h, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, h);
 export const saved = async p => { await p.waitForFunction(() => !document.querySelector('#sheet').open); };

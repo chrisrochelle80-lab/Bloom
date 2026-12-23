@@ -2,7 +2,7 @@
 // to do once (once). Numbers are read from what's logged anyway, and habits count what was done, never
 // what was missed.
 import * as U from './util.js';
-import { S, L, F, ICON, shown, item, top, lu, find, commit, put, sheet, toast, rerender, closeSheet } from './core.js';
+import { hooks, S, L, F, ICON, shown, item, top, lu, find, commit, put, sheet, toast, rerender, closeSheet } from './core.js';
 import { measuresAll, show } from './views.js';
 import { deleter, firstForm } from './forms.js';
 const { $, $$, esc } = U;
@@ -180,7 +180,7 @@ export function goalView(g) {
       on('gfirst', () => firstForm(null, { title: name }));
       on('gnext', () => goalForm(null, 'num', { metric: g.metric }));
       on('gedit', () => goalForm(find(g.id)));
-      on('gtrend', () => { S.ui.tr = { range: 0, sel: g.metric }; closeSheet(); if (location.hash === '#trends') rerender(); else location.hash = '#trends'; });
+      on('gtrend', () => { closeSheet(); hooks.trend(g.metric); });
       const change = (o, said) => async () => { await put({ ...find(g.id), ...o }); closeSheet(); rerender(); toast(said); };
       on('gpause', change({ paused: !g.paused }, g.paused ? 'Back on' : 'Paused. It keeps everything so far'));
       on('gundo', change({ reached: '' }, 'Back on your list'));

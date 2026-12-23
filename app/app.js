@@ -2,7 +2,8 @@
 import { DB } from './db.js';
 import * as U from './util.js';
 import { S, DEF, HAIR, find, med, hooks, afterQ, toast, saveSet, saveFailed, commit, put, startMoves, drafts, draftKey, sheet, initSheet, closeSheet } from './core.js';
-import { vToday, vJournal, journalList, vPhotos, vCompare, vTrends } from './views.js';
+import { vToday, vJournal, journalList, vPhotos, vCompare } from './views.js';
+import { vTrends, vTrend, tabOf } from './trends.js';
 import { vMore, vMeds, vLabs, vAppts, vMilestones, vSettings, vSetup, labDefsForm, eraseForm, pinForm, importForm, vHealth, healthPaste, runShortcut, pagesForm, suggestForm } from './pages.js';
 import { injForm, checkinForm, weeklyForm, labForm, apptForm, questionForm, firstForm, letterForm, letterView, tapMood, medForm, refillForm, vialForm, supplyForm, shootForm, photoView, blank, quickAdd, togglePill, prnPill, pillDay, startFix, reopen, FORMS } from './forms.js';
 import { vSummary, sharePdf } from './summary.js';
@@ -22,8 +23,8 @@ import { initLock, lock, whenUnlocked } from './lock.js';
 import { migrate } from './migrate.js';
 const { $, $$ } = U;
 
-const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth, recap: vRecap, goals: vGoals, signs: vSigns, shot: vShot, changes: vChanges, voice: vVoice, hair: vHair, regrow: vRegrow, sizes: vSizes, papers: vPapers, people: vPeople };
-const PARENT = { compare: 'photos', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more', recap: 'more', goals: 'more', signs: 'more', shot: 'more', changes: 'more', voice: 'more', hair: 'more', regrow: 'more', sizes: 'more', papers: 'more', people: 'more' };
+const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, trend: vTrend, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth, recap: vRecap, goals: vGoals, signs: vSigns, shot: vShot, changes: vChanges, voice: vVoice, hair: vHair, regrow: vRegrow, sizes: vSizes, papers: vPapers, people: vPeople };
+const PARENT = { compare: 'photos', trend: 'trends', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more', recap: 'more', goals: 'more', signs: 'more', shot: 'more', changes: 'more', voice: 'more', hair: 'more', regrow: 'more', sizes: 'more', papers: 'more', people: 'more' };
 const view = $('#view');
 
 const theDay = () => U.today() + (U.lateNight() ? ' late' : '');
@@ -53,7 +54,7 @@ function render() {
 }
 hooks.render = render;
 hooks.reopen = reopen;
-addEventListener('hashchange', () => { tapped = ''; S.ui.jq = ''; S.ui.plim = 0; closeSheet(); render(); scrollTo(0, 0); toTop(); });
+addEventListener('hashchange', () => { if (!S.set) return; tapped = ''; S.ui.jq = ''; S.ui.plim = 0; closeSheet(); const back = shownPage === 'trend' && location.hash === '#trends'; render(); scrollTo(0, back ? S.ui.tr.y || 0 : 0); if (!back || !goTo(mark($$('[data-a=trend]', view).find(e => e.dataset.f === S.ui.tr.sel)))) toTop(); });
 // Charts are drawn to fit, so redraw them when the width changes. Never redraw a page being typed in.
 let rt, wide = innerWidth;
 addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (innerWidth !== wide) { wide = innerWidth; if ($('#view .chart')) render(); } }, 200); });
@@ -68,6 +69,13 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) newD
 setInterval(newDay, 30000);
 
 // ---------- actions ----------
+// One measurement's own page. Going back returns to the same place in the list, or to wherever it was opened from.
+function openTrend(k) {
+  const list = shownPage === 'trends', tr = S.ui.tr || {};
+  if (shownPage !== 'trend') S.ui.tr = { range: list ? tr.range : 0, tab: tabOf(k), sel: k, y: list ? scrollY : 0, from: list ? '' : shownPage };
+  location.hash = '#trend';
+}
+hooks.trend = openTrend;
 const ACT = {
   add: quickAdd,
   inj: d => injForm(null, d.med),
@@ -110,8 +118,9 @@ const ACT = {
   cpose: d => { S.ui.cmp = { ...S.ui.cmp, pose: d.f, a: null, b: null }; render(); },
   cmode: d => { S.ui.cmp.mode = d.f; render(); },
   range: d => { S.ui.tr.range = +d.f; render(); },
-  tsel: d => { S.ui.tr.sel = d.f; render(); scrollTo({ top: 0, behavior: 'smooth' }); },
-  trend: d => { S.ui.tr = { range: 0, sel: d.f }; location.hash = '#trends'; },
+  // Changing tabs keeps them where they are on the screen, with the new list starting right under them.
+  tgrp: d => { S.ui.tr.tab = d.f; render(); const n = $('.tgrp'), y = n.previousElementSibling.offsetHeight - parseFloat(getComputedStyle(n).top); if (scrollY > y) scrollTo(0, y); },
+  trend: d => openTrend(d.f),
   med: d => medForm(d.id ? med(d.id) : null),
   refill: d => refillForm(med(d.id)),
   addvial: d => vialForm(null, d.med),
@@ -204,6 +213,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   if (e.target.id === 'restore' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; }
   if (e.target.id === 'importfile' && e.target.files[0]) { importForm(e.target.files[0]); e.target.value = ''; }
+  if (e.target.matches('[data-range]')) { S.ui.tr.range = +e.target.value; render(); }
   if (e.target.matches('[data-sum]')) { S.ui.sumFrom = e.target.value; render(); }
 });
 
