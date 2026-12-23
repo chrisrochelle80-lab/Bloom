@@ -75,6 +75,19 @@ async function press(k) {
 // ---------- Face ID ----------
 // A web app can't ask for Face ID directly. It can have iPhone make a passkey and then ask for that, and iPhone checks
 // your face before it answers. Bloom only learns yes or no. The passcode always works too.
+// That holds when Apple's Passwords app keeps the passkey. Some other password apps say yes after a tap, without checking,
+// so Bloom looks at which app made it and says so before relying on it.
+const APPLE = ['fbfc3007154e4ecc8c0b6e020557d7bd', 'dd4ec289e01d41c9bb8970fa845d4bf2'], APPS = {
+  '50726f746f6e5061737350726f746f6e': 'Proton Pass', bada5566a7aa401fbd9645619a55120d: '1Password', d548826e79b4db40a3d811116f7e8349: 'Bitwarden', ea9b8d664d011d213ce4b6b48cb575d4: 'Google Password Manager',
+  '531126d6e717415c93203d9aa6981239': 'Dashlane', b84e404815dc4dd08640f4f60813c8af: 'NordPass', '0ea242b443c44a1b8b17dd6d0b6baec6': 'Keeper', f38095407f1449c1a8b38f813b225541: 'Enpass', b78a0a556ef8d246a042ba0f6d55050c: 'LastPass', d345266801fd4c12926c83a4204853aa: 'Microsoft Password Manager'
+};
+// The name of the app that kept a new passkey, or '' for Apple's own and for iPhones that don't say.
+function keptBy(r) {
+  try {
+    const id = hex(new Uint8Array(r.getAuthenticatorData()).slice(37, 53));
+    return !/[1-9a-f]/.test(id) || id.length < 32 || APPLE.includes(id) ? '' : APPS[id] || 'another password app';
+  } catch { return ''; }
+}
 const FACE = '<svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5.5A2.5 2.5 0 0 1 5.5 3H8M16 3h2.5A2.5 2.5 0 0 1 21 5.5V8M21 16v2.5a2.5 2.5 0 0 1-2.5 2.5H16M8 21H5.5A2.5 2.5 0 0 1 3 18.5V16M8.5 8.5v1.3M15.5 8.5v1.3M12.2 8.5v4h-1M8.7 15.3c1.9 1.7 4.7 1.7 6.6 0"/></svg>';
 const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const un64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -85,13 +98,17 @@ export async function addFace() {
     rp: { name: 'Bloom' }, user: { id: bytes('bloom'), name: 'Bloom', displayName: 'Bloom' }, challenge: random(), timeout: 60000,
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' }
   } });
-  const id = b64(c.rawId); await saveSet(d => { d.face = id; });
+  return { id: b64(c.rawId), by: keptBy(c.response) };
+}
+export const useFace = k => saveSet(d => { d.face = k.id; d.faceBy = k.by; });
+// Newer iPhones can take a passkey Bloom no longer uses out of the app that keeps it.
+export async function forgetFace(id) {
+  try { await window.PublicKeyCredential?.signalUnknownCredential?.({ rpId: location.hostname, credentialId: id }); } catch { /* it stays there, doing nothing */ }
 }
 export async function dropFace() {
   const id = S.set.face; if (!id) return;
-  await saveSet(d => { delete d.face; });
-  // Newer iPhones can take the passkey out of Passwords as well.
-  try { await window.PublicKeyCredential?.signalUnknownCredential?.({ rpId: location.hostname, credentialId: id }); } catch { /* it stays there, doing nothing */ }
+  await saveSet(d => { delete d.face; delete d.faceBy; });
+  await forgetFace(id);
 }
 // Asked for as Bloom opens. Some iPhones only allow it after a tap, so when that fails the button is there and nothing is said.
 async function askFace(tapped) {

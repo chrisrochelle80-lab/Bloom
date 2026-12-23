@@ -15,7 +15,7 @@ const toDataUrl = blob => new Promise((res, rej) => { const r = new FileReader()
 function fromDataUrl(d) { const bin = atob(d.split(',')[1]), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; }
 const bytes = s => new TextEncoder().encode(s);
 // The passcode stays with the phone, not the backup. Otherwise a forgotten passcode would come back with it.
-const withoutPin = ({ pin, pinTry, face, ...rest }) => rest;
+const withoutPin = ({ pin, pinTry, face, faceBy, ...rest }) => rest;
 
 // ---------- passwords ----------
 async function keyFrom(password, { salt, it }) {
@@ -152,7 +152,7 @@ async function confirmRestore(file, b, key) {
   sheet('Restore backup', `<p>Backup from <b>${esc(new Date(b.at).toLocaleString())}</b> with ${U.plural(b.records.length, 'entry', 'entries')}${files(b)}.${b.without && !b.n ? ` It leaves out ${U.plural(b.without, 'photo or recording', 'photos and recordings')}, which are in your last backup with photos.` : ''}</p>${lost ? `<button type="button" class="btn wide" id="ronly">Only bring back missing photos</button><p class="hint" style="margin-bottom:18px">${lost} ${lost === 1 ? 'is' : 'are'} missing on this phone. Your entries stay as they are.</p>` : ''}${S.recs.length ? `<p class="sm b wr">This replaces the ${U.plural(S.recs.length, 'entry', 'entries')} in Bloom on this phone now.${stay ? ' Photos and recordings on it stay.' : ''}</p>` : ''}<p class="sm mut" id="rstat" role="status"></p>`, async () => {
     // Photos go in first, one at a time, beside what's there. Your journal is only swapped at the very
     // end, in one step, so stopping part-way leaves it exactly as it was.
-    const added = [], keep = new Set(), pin = S.set.pin ? { pin: S.set.pin, ...(S.set.face ? { face: S.set.face } : {}) } : {};
+    const added = [], keep = new Set(), pin = S.set.pin ? { pin: S.set.pin, ...(S.set.face ? { face: S.set.face, ...(S.set.faceBy != null ? { faceBy: S.set.faceBy } : {}) } : {}) } : {};
     try {
       const have = new Set(await DB.keys('blobs'));
       const full = await readBackup(file, async p => {
@@ -161,7 +161,7 @@ async function confirmRestore(file, b, key) {
         keep.add(p.id); await DB.write({ putBlobs: [{ id: p.id, mime: p.mime, buf }] });
         if ($('#rstat') && b.n > 10) $('#rstat').textContent = `File ${keep.size} of ${b.n}…`;
       }, key);
-      const day = isNaN(new Date(b.at)) ? '' : U.ymd(new Date(b.at)), { face, ...theirs } = full.settings, { lastPhotos, lastBackup } = theirs; // Face ID belongs to a phone, like the passcode
+      const day = isNaN(new Date(b.at)) ? '' : U.ymd(new Date(b.at)), { face, faceBy, ...theirs } = full.settings, { lastPhotos, lastBackup } = theirs; // Face ID belongs to a phone, like the passcode
       const set = { ...theirs, ...pin, ...(day ? { lastBackup: day } : {}), lastPhotos: b.n && day ? day : lastPhotos ?? lastBackup ?? '' };
       // Without its photos, a backup can't replace the ones here, so they stay, entries and all.
       const has = new Set(full.records.map(r => r.id)), mine = b.without ? [...L('photo'), ...L('voice')].filter(r => have.has(r.id) && !has.has(r.id)) : [];

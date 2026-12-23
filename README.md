@@ -4,7 +4,7 @@ A private, offline-first health journal for iPhone. It tracks medications and do
 
 All data stays on the device (in the browser's own storage). A content security policy in `index.html` only lets the page load its own files, so it has no way to send entries anywhere. Use Settings → Create backup regularly. Most backups hold just your entries, so they stay small. Photos and voice recordings go in about once a month, or whenever you choose. Backups can be protected with a password (AES-GCM, key from PBKDF2).
 
-The passcode keeps other people out of the app. It doesn't encrypt what's stored, which relies on the iPhone's own passcode. Face ID can open it too: the phone makes a passkey, checks the face itself, and the app only learns yes or no. Photos stay blurred until one is tapped.
+The passcode keeps other people out of the app. It doesn't encrypt what's stored, which relies on the iPhone's own passcode. Face ID can open it too: the phone makes a passkey, checks the face itself, and the app only learns yes or no. That needs Apple's own Passwords app. Some other password apps answer without checking, so the app looks at which one made the passkey and says so. Photos stay blurred until one is tapped.
 
 ## Install on iPhone
 1. Open the hosted URL in Safari.

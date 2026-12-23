@@ -454,7 +454,7 @@ export function sheet(title, body, onSave, o = {}) {
     busy = true;
     try {
       if (await fn() !== false) {
-        if (o.draft) { clearTimeout(wait); keepNow = null; clearDraft(o.draft); }
+        if (o.draft) { clearTimeout(wait); keepNow = null; clearDraft(o.draft); if ($('#view [data-a=draft]')) rerender(); } // or Today would still call it unfinished for a moment
         if (d.contains(f)) d.close();
       }
     }
