@@ -1,4 +1,4 @@
-// Voice recordings: the same few sentences each time, so one month can be compared with another.
+// Voice recordings: the same script each time, so one month can be compared with another.
 // The sound is kept in the "blobs" store beside photos, under the entry's id.
 import { DB } from './db.js';
 import * as U from './util.js';
@@ -6,8 +6,14 @@ import { S, L, F, item, top, after, commit, find, shown, suggests, sheet, toast,
 import { pitchOf } from './pitch.js';
 const { $, $$, esc } = U;
 
-// Written for this: short and long sentences, a question, a list and an exclamation, about 25 seconds.
-const PASSAGE = 'On quiet mornings I open the window and let the light in. The kettle hums, the street wakes up, and somebody\'s dog has plenty to say about it. Have you ever noticed how your voice sounds before anyone else has heard it? I love that moment! Then I pour the tea, choose something good to wear, and say good morning out loud, just to me.';
+// What to say, word for word, so two recordings differ only in the voice. About 45 seconds: counting for a steady
+// pitch, reading for every kind of sound, and talking for melody. Changing a word here makes new recordings harder
+// to compare with old ones.
+const SCRIPT = [
+  ['Count', 'One, two, three, four, five, six, seven, eight, nine, ten.'],
+  ['Read', 'On quiet mornings I open the window and let the light in. The kettle hums, the street wakes up, and somebody\'s dog has plenty to say about it. Have you ever noticed how your voice sounds before anyone else has heard it? I love that moment! Then I pour the tea, choose something good to wear, and say good morning out loud, just to me.'],
+  ['Talk, like you would to a friend', 'Hi, it\'s me! It\'s so good to hear from you. How was your week? Mine was busy, but I can\'t complain. Do you want to get coffee on Saturday? I\'d really love that. Okay, see you soon, and take care!']
+];
 const LIMIT = 180, BIG = 30 * 1048576;
 const clock = s => { const n = Math.round(s || 0); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
 export const voiceWords = r => [r.dur && clock(r.dur), r.hz && `${r.hz} Hz`].filter(Boolean).join(', ');
@@ -62,7 +68,7 @@ function pitchSec(a, b, all) {
   const last = all[0], day = r => U.fmt(r.date), two = a?.hz && b?.hz && a.id !== b.id, one = !two && all.find(r => r.hz), by = two && b.hz - a.hz;
   const head = two ? `<p class="bigsize">${a.hz} to ${b.hz} Hz</p><p>${Math.abs(by) <= 5 ? 'About the same' : `${by > 0 ? 'Up' : 'Down'} ${Math.abs(by)} Hz`} from ${day(a)} to ${day(b)}.</p>`
     : one ? `<p class="bigsize">${one.hz} Hz</p><p>On ${day(one)}, mostly between ${one.hzLo} and ${one.hzHi} Hz.</p>`
-      : all.some(waiting) ? '<p role="status">Working it out…</p>' : '<p>Bloom couldn\'t tell your pitch this time. Read the whole text next time, somewhere quiet.</p>';
+      : all.some(waiting) ? '<p role="status">Working it out…</p>' : '<p>Bloom couldn\'t tell your pitch this time. Read the whole script next time, somewhere quiet.</p>';
   return `<section class="sec"><h2>Pitch</h2>${head}${(two || one) && last.hz === 0 ? '<p class="hint">Your latest one was too short or noisy to measure.</p>' : ''}
     <details><summary class="lnk">What this number means</summary><p>Pitch is how high or low your voice is, in vibrations a second (Hz). Voices from about 150 to 185 Hz can be heard as a man's or a woman's.</p>
       <p style="margin-top:8px">It's only part of the picture. How bright or deep a voice sounds matters too, and so does its melody, so yours can change a lot while this number stays put.</p>
@@ -83,7 +89,7 @@ export function vVoice() {
   });
   const pick = (k, l) => { const r = all.find(x => x.id === two[k]); return `<div class="vs"><label class="f"><span>${l}</span><select data-vc="${k}">${old.map(x => `<option value="${x.id}" ${x.id === two[k] ? 'selected' : ''}>${U.fmt(x.date)}, ${U.dayLabel(S.set.startDate, x.date).toLowerCase()}</option>`).join('')}</select></label>${play(r.id, `${l.toLowerCase()}, ${said(r)}`)}</div>`; };
   return `${top('Voice', 'more', all.length ? '<button class="btn sm" data-a="voiceadd">Record</button>' : '')}<div class="wrap">
-    ${all.length ? '' : `<p style="margin-top:4px">You hear your voice every day, so it's hard to notice it change. Record the same few sentences once a month, then play them side by side.</p><p style="margin-top:10px">Start now, even if you don't like how it sounds. It's the one recording you can't make later.</p><button class="btn wide" style="margin-top:18px" data-a="voiceadd">Make your first recording</button>`}
+    ${all.length ? '' : `<p style="margin-top:4px">You hear your voice every day, so it's hard to notice it change. Read the same short script once a month, then play the recordings side by side.</p><p style="margin-top:10px">Start now, even if you don't like how it sounds. It's the one recording you can't make later.</p><button class="btn wide" style="margin-top:18px" data-a="voiceadd">Make your first recording</button>`}
     ${all.length > 1 ? `<section class="sec"><h2>Then and now</h2><div class="vsg">${pick('a', 'Then')}${pick('b', 'Now')}</div><button class="btn soft wide" style="margin-top:14px" data-a="vboth" data-id="${a}" data-b="${b}">Play one after the other</button></section>` : ''}
     ${all.length ? pitchSec(all.find(r => r.id === a), all.find(r => r.id === b), all) : ''}
     ${all.length ? `<section class="sec"><h2>All recordings</h2>${all.map(r => `<div class="it">${play(r.id, said(r))}<button class="plain grow" data-a="edit" data-id="${r.id}"><b>${U.fmt(r.date, { wd: 1, year: 1 })}</b><small>${[U.dayLabel(S.set.startDate, r.date), voiceWords(r), r.note && esc(r.note)].filter(Boolean).join(', ')}</small></button></div>`).join('')}</section>` : ''}
@@ -119,7 +125,8 @@ export function voiceForm(rec, kept) {
   let got = kept || null, mic = null, tape = null, tick = 0, over = false, asked = false; // got: { buf, mime, dur, url }
   const id = 'new';
   if (got) own.set(id, got);
-  sheet('Record your voice', `<p>Read this in your everyday voice, then add a few words about your day.</p><p class="passage">${esc(PASSAGE)}</p>
+  sheet('Record your voice', `<p>Read all three parts out loud in your everyday voice, with the phone about a foot away. The words stay the same every time.</p>
+    <ol class="passage">${SCRIPT.map(([h, t]) => `<li><small>${esc(h)}</small>${esc(t)}</li>`).join('')}</ol>
     <div id="vrec" class="rec" ${canRecord() ? '' : 'hidden'}><button type="button" id="vgo" aria-label="Start recording"><i></i></button><b id="vtime" aria-hidden="true">0:00</b><small id="vstat" role="status">Tap to record</small></div>
     <div id="vgot" class="it" hidden>${play(id, 'your new recording')}<span class="grow"><b>Your recording</b><small id="vlen"></small></span><button type="button" class="lnk" id="vagain">Start over</button></div>
     <p class="note warn sm" id="vmsg" role="status" hidden></p>
@@ -136,7 +143,7 @@ export function voiceForm(rec, kept) {
     tall: true,
     undo: () => { const keep = got; return keep && (() => voiceForm(null, keep)); },
     init: (f, d) => {
-      const say = m => { $('#vmsg', f).textContent = m || ''; $('#vmsg', f).hidden = !m; };
+      const say = m => { $('#vmsg', f).textContent = m || ''; $('#vmsg', f).hidden = !m; if (m) see($('#vmsg', f), 120); };
       const show = () => { $('#vrec', f).hidden = !!got || !canRecord(); $('#vgot', f).hidden = !got; $('#vlib', f).hidden = !!got; tell(); $('#vtime', f).textContent = '0:00'; };
       const tell = () => { if (got) $('#vlen', f).textContent = [[got.dur && clock(got.dur), got.tone?.hz && `about ${got.tone.hz} Hz`].filter(Boolean).join(', '), got.file && 'Check the date below'].filter(Boolean).join('. '); };
       const face = (live, w) => { $('#vrec', f).classList.toggle('live', live); $('#vgo', f).setAttribute('aria-label', live ? 'Stop recording' : 'Start recording'); $('#vstat', f).textContent = w; };
@@ -144,11 +151,16 @@ export function voiceForm(rec, kept) {
         const url = URL.createObjectURL(new Blob([buf], { type: mime }));
         const secs = dur ?? await measure(url);
         if (over || secs == null) { URL.revokeObjectURL(url); return false; }
-        const mine = got = { buf, mime, dur: secs, url, file }; own.set(id, got); show();
+        const mine = got = { buf, mime, dur: secs, url, file }; own.set(id, got); show(); see($('#vgot', f), 120);
         mine.wait = pitchOf(buf).then(p => { mine.tone = p; if (got === mine && !over) tell(); }, console.warn);
         return true;
       };
-      const free = () => { clearInterval(tick); mic?.getTracks().forEach(x => x.stop()); mic = null; tape = null; asked = false; };
+      // Only the form moves. scrollIntoView would move the whole sheet as well.
+      const see = (el, room = 8) => { const box = el.closest('.shb'); box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - room; };
+      // The script is longer than the shortest screen lock, and locking stops the recording.
+      let lit = null;
+      const awake = async () => { try { const w = await navigator.wakeLock?.request('screen'); if (tape) lit = w; else w?.release(); } catch { /* not on this phone, or low on battery */ } };
+      const free = () => { lit?.release(); lit = null; clearInterval(tick); mic?.getTracks().forEach(x => x.stop()); mic = null; tape = null; asked = false; };
       async function start() {
         if (asked) return; asked = true; say(''); stopVoice(); face(false, 'Waiting for the microphone');
         try {
@@ -170,7 +182,7 @@ export function voiceForm(rec, kept) {
             };
           });
           mine.onerror = () => { free(); face(false, 'Tap to record'); say('The recording stopped by itself. Please try again.'); };
-          mine.start(); face(true, 'Recording. Tap to stop');
+          mine.start(); face(true, 'Recording. Tap to stop'); see($('.passage', f)); awake();
           tick = setInterval(() => { const n = (Date.now() - began) / 1000; $('#vtime', f).textContent = clock(n); if (n >= LIMIT) halt(); }, 250);
         } catch (e) {
           console.warn(e); free(); face(false, 'Tap to record');

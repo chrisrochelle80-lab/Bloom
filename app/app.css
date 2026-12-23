@@ -212,7 +212,8 @@ dialog#sheet[open] { animation: up .24s cubic-bezier(.2, .8, .3, 1); }
 .sh > header { display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); align-items: center; gap: 8px; padding: 6px 20px; }
 .sh > header h2 { font-size: calc(.5rem + 9px); font-weight: 700; text-align: center; letter-spacing: 0; }
 .sh > header > :first-child { justify-self: start; } .sh > header > :last-child { justify-self: end; }
-.shb { overflow-y: auto; padding: 8px 20px 24px; overscroll-behavior: contain; flex: 1; }
+/* position keeps hidden pickers inside it, or the whole sheet could be scrolled up to one */
+.shb { position: relative; overflow-y: auto; padding: 8px 20px 24px; overscroll-behavior: contain; flex: 1; }
 .shb > * + * { margin-top: 16px; }
 .shb > .q5 { margin-top: 0; } .shb > details { margin-top: 0; }
 .shb:last-child { padding-bottom: calc(28px + var(--bot)); }
@@ -332,10 +333,15 @@ dialog#cam[open] { display: flex; flex-direction: column; align-items: center; }
 .pl { flex: none; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; color: var(--act); background: radial-gradient(closest-side, var(--soft) 86%, transparent 88%), conic-gradient(var(--act) calc(var(--p, 0) * 1turn), var(--line) 0); }
 .pl svg { width: 24px; height: 24px; fill: currentColor; } .pl .go2, .pl.on .go1 { display: none; } .pl.on .go2 { display: inline; }
 .vsg { display: grid; gap: 14px; } .vs { display: flex; align-items: end; gap: 12px; } .vs .f { flex: 1; }
-.passage { font-size: 1.1875rem; line-height: 1.5; background: var(--soft); border-radius: 16px; padding: 16px 18px; }
-.rec { display: grid; justify-items: center; gap: 4px; padding: 6px 0; } .rec[hidden] { display: none; } .rec b { font-size: 1.3125rem; font-variant-numeric: tabular-nums; margin-top: 6px; } .rec small { color: var(--mut); font-size: 0.9375rem; }
-.rec button { width: 80px; height: 80px; border-radius: 50%; border: 3px solid var(--edge); background: none; padding: 0; display: grid; place-items: center; }
-.rec i { width: 60px; height: 60px; border-radius: 50%; background: var(--act); transition: all .2s; } .rec.live button { border-color: var(--red); } .rec.live i { width: 30px; height: 30px; border-radius: 7px; background: var(--red); }
+.passage { font-size: 1.125rem; line-height: 1.45; background: var(--soft); border-radius: 16px; padding: 14px 16px; margin: 14px 0 0; list-style: none; }
+.passage li + li { border-top: 1px solid var(--line); margin-top: 11px; padding-top: 11px; } .passage small { display: block; color: var(--mut); font-size: 0.875rem; font-weight: 600; margin-bottom: 3px; }
+.shb:has(.rec) { padding-bottom: 0; } .shb:has(.rec)::after { content: ''; display: block; height: 28px; }
+/* nothing to save until there's a recording, so the script gets the room */
+.sh:has(.rec:not([hidden])) .shf { display: none; }
+/* stays at the bottom while the script scrolls behind it, so stopping is always one tap */
+.rec { position: sticky; bottom: 0; z-index: 1; display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 16px; padding: 10px 0 calc(12px + var(--bot)); background: var(--bg); border-top: 1px solid var(--line); } .rec[hidden] { display: none; } .rec button { grid-row: 1 / 3; } .rec b { font-size: 1.3125rem; font-variant-numeric: tabular-nums; align-self: end; line-height: 1.2; } .rec small { align-self: start; } .rec small { color: var(--mut); font-size: 0.9375rem; }
+.rec button { width: 68px; height: 68px; border-radius: 50%; border: 3px solid var(--edge); background: none; padding: 0; display: grid; place-items: center; }
+.rec i { width: 50px; height: 50px; border-radius: 50%; background: var(--act); transition: all .2s; } .rec.live button { border-color: var(--red); } .rec.live i { width: 26px; height: 26px; border-radius: 7px; background: var(--red); }
 .signs { list-style: none; margin: 6px 0 16px; padding: 0; } .signs li { padding: 10px 0; border-top: 1px solid var(--line); } .signs li:first-child { border-top: 0; } .signs b, .signs small { display: block; } .signs small { color: var(--mut); font-size: 0.9375rem; }
 .hard { background: var(--soft); border-radius: 18px; padding: 18px 18px 6px; margin-top: 18px; } .hard p { margin-bottom: 8px; }
 .sec > p + .it { margin-top: 12px; } .mine { display: block; color: var(--ink); margin-top: 4px; } .gh > .here { color: var(--act); font-weight: 650; }
