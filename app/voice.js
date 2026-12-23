@@ -3,7 +3,8 @@
 import { DB } from './db.js';
 import * as U from './util.js';
 import { S, L, F, item, top, after, commit, find, shown, suggests, sheet, toast, rerender, blobUrl, shareOrDownload } from './core.js';
-import { pitchOf } from './pitch.js';
+import { voiceOf } from './pitch.js';
+import { bright } from './resonance.js';
 import { decode, bothSides } from './sound.js';
 const { $, $$, esc } = U;
 
@@ -17,7 +18,7 @@ const SCRIPT = [
 ];
 const LIMIT = 180, BIG = 30 * 1048576;
 const clock = s => { const n = Math.round(s || 0); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
-export const voiceWords = r => [r.dur && clock(r.dur), r.hz && `${r.hz} Hz`].filter(Boolean).join(', ');
+export const voiceWords = (r, all) => [r.dur && clock(r.dur), r.hz && `${r.hz} Hz`, all && r.hz && `mostly ${r.hzLo} to ${r.hzHi} Hz`, r.res && `resonance ${bright(r.res)}`].filter(Boolean).join(', ');
 
 // ---------- playing ----------
 // One player for everything, so two recordings never talk over each other.
@@ -54,16 +55,16 @@ document.addEventListener('visibilitychange', () => document.hidden && on && sto
 const play = (id, label) => `<button type="button" class="pl" data-a="vplay" data-id="${esc(id)}" data-voice="${esc(id)}" data-l="${esc(label)}" aria-label="Play ${esc(label)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="go1" d="M8 5.5v13l11-6.5z"/><path class="go2" d="M7 7h10v10H7z"/></svg></button>`;
 const said = r => `recording from ${U.fmt(r.date, { long: 1, year: 1 })}`;
 
-// ---------- pitch ----------
-// Recordings made before Bloom measured pitch or checked both sides, or whose measuring was cut short, are caught up here.
+// ---------- pitch and resonance ----------
+// Recordings made before Bloom measured these or checked both sides, or whose measuring was cut short, are caught up here.
 let busy = false; const gaveUp = new Set();
-const waiting = r => (r.hz == null || r.side == null) && !gaveUp.has(r.id);
+const waiting = r => (r.hz == null || r.res == null || r.side == null) && !gaveUp.has(r.id);
 async function catchUp() {
   if (busy) return; busy = true;
   let n = 0;
   for (const r of L('voice').filter(waiting)) {
     try {
-      const b = await DB.get('blobs', r.id), p = b && await pitchOf(b.buf);
+      const b = await DB.get('blobs', r.id), p = b && await voiceOf(b.buf);
       if (p) await commit(() => { const now = find(r.id); return now && { put: [{ ...now, ...p }] }; }); else gaveUp.add(r.id);
       if (p?.side) S.urls.delete(r.id); // so the mended one is made
     } catch (e) { console.warn(e); gaveUp.add(r.id); }
@@ -72,18 +73,37 @@ async function catchUp() {
   busy = false;
   if (n && location.hash === '#voice' && !$('#sheet').open) rerender();
 }
-function pitchSec(a, b, all) {
-  const last = all[0], day = r => U.fmt(r.date), two = a?.hz && b?.hz && a.id !== b.id, one = !two && all.find(r => r.hz), by = two && b.hz - a.hz;
-  const head = two ? `<p class="bigsize">${a.hz} to ${b.hz} Hz</p><p>${Math.abs(by) <= 5 ? 'About the same' : `${by > 0 ? 'Up' : 'Down'} ${Math.abs(by)} Hz`} from ${day(a)} to ${day(b)}.</p>`
-    : one ? `<p class="bigsize">${one.hz} Hz</p><p>On ${day(one)}, mostly between ${one.hzLo} and ${one.hzHi} Hz.</p>`
-      : all.some(waiting) ? '<p role="status">Working it out…</p>' : '<p>Bloom couldn\'t tell your pitch this time. Read the whole script next time, somewhere quiet.</p>';
-  return `<section class="sec"><h2>Pitch</h2>${head}${(two || one) && last.hz === 0 ? '<p class="hint">Your latest one was too short or noisy to measure.</p>' : ''}
-    <details><summary class="lnk">What this number means</summary><p>Pitch is how high or low your voice is, in vibrations a second (Hz). Voices from about 150 to 185 Hz can be heard as a man's or a woman's.</p>
-      <p style="margin-top:8px">It's only part of the picture. How bright or deep a voice sounds matters too, and so does its melody, so yours can change a lot while this number stays put.</p>
-      <p style="margin-top:8px">Estrogen doesn't raise your pitch, but practice can. Stop if your throat hurts or you get hoarse. A speech therapist can show you how to do it safely.</p>
-      <p style="margin-top:8px">A voice is often lower in the morning, so record at about the same time of day.</p></details>
-    ${all.filter(r => r.hz).length > 1 ? '<button class="lnk" data-a="trend" data-f="pitch">See it in Trends</button>' : ''}</section>`;
+// Where a voice falls. The pitch ranges are the ones speech therapists use (Adler, Hirsch and Mordaunt), and the
+// resonance ones are where men's and women's voices part: 27% of men and 19% of women land in the middle one, going by
+// the 93 adults in Hillenbrand's 1995 measurements. ends are the first and last places a mark can go.
+const RANGES = ['Masculine', 'Androgynous', 'Feminine'];
+const PITCH = { h: 'Pitch', trend: 'pitch', get: r => r.hz, unit: ' Hz', big: ' Hz', from: 150, to: 185, ends: [80, 255], near: 5 };
+const RESO = { h: 'Resonance', trend: 'reso', get: r => r.res && bright(r.res), unit: '', big: ' of 100', from: 40, to: 60, ends: [0, 100], near: 4 };
+const rangeOf = (k, v) => v < k.from ? 0 : v <= k.to ? 1 : 2;
+const rangeWord = (k, v) => { const i = rangeOf(k, v), j = [v - k.near, v + k.near].map(x => rangeOf(k, x)).find(x => x !== i); return `<b>${RANGES[i].toLowerCase()}</b> range${j == null ? '' : `, close to ${RANGES[j].toLowerCase()}`}`; };
+function ranges(k, now, was) {
+  const stops = [k.ends[0], k.from, k.to, k.ends[1]], at = v => { const i = rangeOf(k, v); return ((i + Math.max(.06, Math.min(.94, (v - stops[i]) / (stops[i + 1] - stops[i])))) * 100 / 3).toFixed(1); };
+  return `<div class="zones"><ul>${RANGES.map((l, i) => `<li ${i === rangeOf(k, now) ? 'aria-current="true"' : ''}><b>${l}</b><small>${[`Under ${k.from}`, `${k.from} to ${k.to}`, `Over ${k.to}`][i]}${k.unit}</small></li>`).join('')}</ul>${was == null ? '' : `<i class="was" style="left:${at(was)}%"></i>`}<i style="left:${at(now)}%"></i></div>`;
 }
+function numSec(k, a, b, all, more, none) {
+  const day = r => U.fmt(r.date), v = r => r && k.get(r), two = v(a) && v(b) && a.id !== b.id, one = !two && all.find(v), by = two && v(b) - v(a), now = two ? b : one;
+  const head = two ? `<p class="bigsize">${v(a)} to ${v(b)}${k.unit}</p><p>${Math.abs(by) <= 5 ? 'About the same' : `${by > 0 ? 'Up' : 'Down'} ${Math.abs(by)}${k.unit}`} from ${day(a)} to ${day(b)}. That's now in the ${rangeWord(k, v(b))}.</p>`
+    : one ? `<p class="bigsize">${v(one)}${k.big}</p><p>That's in the ${rangeWord(k, v(one))}.</p>`
+      : all.some(waiting) ? '<p role="status">Working it out…</p>' : `<p>${none}</p>`;
+  return `<section class="sec"><h2>${k.h}</h2>${head}${now ? ranges(k, v(now), two ? v(a) : null) : ''}${two ? '<p class="key vk"><span><i class="was"></i>Then</span><span><i></i>Now</span></p>' : ''}
+    ${one ? `<p class="hint">Recorded on ${day(one)}${k === PITCH ? `, mostly between ${one.hzLo} and ${one.hzHi}\u00a0Hz` : ''}.</p>` : ''}${now && !waiting(all[0]) && !v(all[0]) ? '<p class="hint">Your latest one was too short or noisy to measure.</p>' : ''}
+    <details><summary class="lnk">What this number means</summary>${more.map((p, i) => `<p${i ? ' style="margin-top:8px"' : ''}>${p}</p>`).join('')}</details>
+    ${all.filter(v).length > 1 ? `<button class="lnk" data-a="trend" data-f="${k.trend}">See it in Trends</button>` : ''}</section>`;
+}
+const numbers = (a, b, all) => numSec(PITCH, a, b, all, [
+  'Pitch is how high or low your voice is, in vibrations a second (Hz). From about 150 to 185 Hz, a voice can be heard either way. Lower is usually heard as masculine, and higher as feminine.',
+  "Estrogen doesn't raise your pitch, but practice can. Stop if your throat hurts or you get hoarse. A speech therapist can show you how to do it safely.",
+  'A voice is often lower in the morning, so record at about the same time of day.'
+], "Bloom couldn't tell your pitch this time. Read the whole script next time, somewhere quiet.") + numSec(RESO, a, b, all, [
+  "Resonance is how deep or bright your voice sounds, apart from its pitch. It comes from the size and shape of your throat and mouth, and runs from 0 (deepest) to 100 (brightest). Most men's voices land under 40 here and most women's over 60, with some of each in between.",
+  "Estrogen doesn't change it, but practice can, by changing how you hold your mouth and tongue. A speech therapist can show you how.",
+  "It's an estimate. A change of 5 or less is probably just the day, so look for a direction over several months."
+], "Bloom couldn't tell your resonance this time. Some voices are harder to read than others. It helps to read the whole script, somewhere quiet.") + '<p class="hint" style="margin-top:14px">People hear pitch, resonance and melody together, so neither number decides how you sound. The ranges are guides, not rules.</p>';
 
 // ---------- screens ----------
 export function vVoice() {
@@ -99,7 +119,7 @@ export function vVoice() {
   return `${top('Voice', 'more', all.length ? '<button class="btn sm" data-a="voiceadd">Record</button>' : '')}<div class="wrap">
     ${all.length ? '' : `<p style="margin-top:4px">You hear your voice every day, so it's hard to notice it change. Read the same short script once a month, then play the recordings side by side.</p><p style="margin-top:10px">Start now, even if you don't like how it sounds. It's the one recording you can't make later.</p><button class="btn wide" style="margin-top:18px" data-a="voiceadd">Make your first recording</button>`}
     ${all.length > 1 ? `<section class="sec"><h2>Then and now</h2><div class="vsg">${pick('a', 'Then')}${pick('b', 'Now')}</div><button class="btn soft wide" style="margin-top:14px" data-a="vboth" data-id="${a}" data-b="${b}">Play one after the other</button></section>` : ''}
-    ${all.length ? pitchSec(all.find(r => r.id === a), all.find(r => r.id === b), all) : ''}
+    ${all.length ? numbers(all.find(r => r.id === a), all.find(r => r.id === b), all) : ''}
     ${all.length ? `<section class="sec"><h2>All recordings</h2>${all.map(r => `<div class="it">${play(r.id, said(r))}<button class="plain grow" data-a="edit" data-id="${r.id}"><b>${U.fmt(r.date, { wd: 1, year: 1 })}</b><small>${[U.dayLabel(S.set.startDate, r.date), voiceWords(r), r.note && esc(r.note)].filter(Boolean).join(', ')}</small></button></div>`).join('')}</section>` : ''}
     <p class="hint" style="margin-top:20px">Recordings stay on this phone and go into your backups.</p>
     ${shown('goals') ? '<button class="lnk" data-a="voicegoal">Set a practice goal</button>' : ''}</div>`;
@@ -160,7 +180,7 @@ export function voiceForm(rec, kept) {
         const secs = dur ?? await measure(url);
         if (over || secs == null) { URL.revokeObjectURL(url); return false; }
         const mine = got = { buf, mime, dur: secs, url, file }; own.set(id, got); show(); see($('#vgot', f), 120);
-        mine.wait = pitchOf(buf).then(async p => {
+        mine.wait = voiceOf(buf).then(async p => {
           mine.tone = p; if (got === mine && !over) tell();
           const w = p.side && await bothSides(buf, p.side); if (w) mine.url = URL.createObjectURL(w);
         }).catch(console.warn);
@@ -219,7 +239,7 @@ export function voiceForm(rec, kept) {
 let halt = async () => { }, finish = () => { };
 const EXT = { 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/mpeg': 'mp3', 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav' };
 function voiceView(r) {
-  sheet(U.fmt(r.date, { wd: 1, year: 1 }), `<div class="it first">${play(r.id, said(r))}<span class="grow"><b>${U.dayLabel(S.set.startDate, r.date)}</b><small>${voiceWords(r)}${r.hz ? `, mostly ${r.hzLo} to ${r.hzHi} Hz` : ''}</small></span></div>
+  sheet(U.fmt(r.date, { wd: 1, year: 1 }), `<div class="it first">${play(r.id, said(r))}<span class="grow"><b>${U.dayLabel(S.set.startDate, r.date)}</b><small>${voiceWords(r, true)}</small></span></div>
     ${F.date('date', 'Recorded on', r.date, `required max="${U.today()}"`)}${F.area('note', 'Notes', r.note)}<button type="button" class="btn soft wide" id="vsave">Save a copy</button>`, async fd => {
     await commit({ put: [{ ...r, date: fd.get('date'), note: fd.get('note').trim() }] }); rerender(); toast('Saved');
   }, {

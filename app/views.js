@@ -8,6 +8,7 @@ import {
 import { goalRows, goalsMet, canAim, amount, progress, live } from './goals.js';
 import { labRows, hairRows, hairWords, lowNote } from './care.js';
 import { voiceRows, voiceWords } from './voice.js';
+import { bright } from './resonance.js';
 import { lightToday, regrowRows } from './regrow.js';
 import { paperRows, happened } from './papers.js';
 import { calendarAlert } from './remind.js';
@@ -326,6 +327,7 @@ export function measuresAll(empty) {
   out.push({ k: 'hr', g: 'Body', l: 'Resting heart rate', noun: 'Your resting heart rate', unit: 'bpm', pts: P(hl, r => r.hr), near: 2, err: 3, need: 7, most: 28, span: 15, of: 'readings', round: true });
   out.push({ k: 'sleep', g: 'Body', l: 'Hours of sleep', noun: 'Your sleep', unit: 'hours', pts: P(hl, r => r.sleep), smooth: true, near: .3, err: 1, need: 14, most: 28, span: 4, of: 'nights' });
   out.push({ k: 'pitch', g: 'Body', l: 'Voice pitch', noun: 'Your voice pitch', unit: 'Hz', pts: P(L('voice'), r => r.hz || null), ends: true, few: 3, need: 4, near: 5, err: 5, span: 40, of: 'recordings', round: true });
+  out.push({ k: 'reso', g: 'Body', l: 'Voice resonance', noun: 'Your voice resonance', unit: '', pts: P(L('voice'), r => r.res ? bright(r.res) : null), ends: true, few: 3, need: 4, near: 5, err: 5, span: 40, of: 'recordings', round: true });
   for (const l of s.labs) out.push({ k: 'l:' + l.k, g: 'Labs', l: l.l, noun: `Your ${/^[A-Z]{2,}/.test(l.l) ? l.l : l.l.toLowerCase()}`, unit: l.u, pts: P(labs, r => r.vals?.[l.k]), ends: true, near: 0, rel: .1, lab: l });
   for (const m of injMeds()) out.push({ k: 'd:' + m.id, g: 'Dose', l: m.name || 'Dose', noun: 'Your dose', unit: 'mg', pts: regimens(m.id).filter(r => r.date <= U.today()).map(r => [U.ms(r.date), r.dose]).filter(p => p[1] != null), ends: true, near: 0, step: true });
   for (const x of out) if (x.lab && x.pts.length) x.span = .3 * Math.max(...x.pts.map(p => p[1]));

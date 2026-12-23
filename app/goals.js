@@ -137,7 +137,7 @@ export function goalForm(rec, kind, pre = {}) {
       $('#gtip', f).textContent = [ok && at && `With ${held} at ${inch(at)}, that's ${solved} of ${inch(solve(v))}.`, ok && p.cur != null && Math.abs(v - p.cur) > .1 ? "That's a big change for one goal." : '', 'Shape changes over years, so a step of 0.02 to 0.05 is a good first goal.', /hips$/.test(x.k) && 'Fuller hips bring it down too.'].filter(Boolean).join(' ');
       return;
     }
-    $('#gtip', f).textContent = x.k === 'pitch' ? 'Go up in small steps, and stop if your throat hurts. Weekly practice is a kinder goal than a number for most people.' : pace > most ? `That's about ${U.r1(pace)} ${x.unit} a week. ${x.unit === 'kg' ? 'Half a kilo to one' : 'One to two pounds'} a week is a steadier pace, so a later date may be kinder.`
+    $('#gtip', f).textContent = /^(pitch|reso)$/.test(x.k) ? (x.k === 'reso' ? '0 is the deepest and 100 the brightest. ' : '') + 'Go up in small steps, and stop if your throat hurts. Weekly practice is a kinder goal than a number for most people.' : pace > most ? `That's about ${U.r1(pace)} ${x.unit} a week. ${x.unit === 'kg' ? 'Half a kilo to one' : 'One to two pounds'} a week is a steadier pace, so a later date may be kinder.`
       : /^(weight|m:)/.test(x.k) ? 'Your medications can change your weight and shape too, so check this goal with your provider. Give it a few months, since shape often changes before the number does.' : '';
   };
   sheet(isNew ? KINDS[kind] : 'Edit goal', body, async (fd, f) => {
