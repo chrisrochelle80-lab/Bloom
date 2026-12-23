@@ -311,9 +311,11 @@ const RATIOS = [
 // compare, most (or few, for a tape measure) how many are averaged at each end. span is the least a chart covers.
 export function measuresAll(empty) {
   const s = S.set, big = lu() === 'cm' ? 2.54 : 1, tape = { ends: true, few: 4, need: 4, of: 'body checks' }, P = (list, get) => list.map(r => [U.ms(r.date), get(r)]).filter(p => p[1] != null).sort((a, b) => a[0] - b[0]);
+  // One weight can be in the check-in, the body check and Apple Health, so each day counts once.
+  const daily = l => [...l.reduce((m, [d, v]) => m.set(d, [...(m.get(d) || []), v]), new Map())].map(([d, vs]) => [d, U.avg(vs)]);
   const cis = L('checkin'), hl = L('health'), wk = L('weekly'), labs = L('lab').filter(r => r.date <= U.today()), out = [];
   for (const x of s.scales) out.push({ k: 's:' + x.k, g: 'Mind and mood', l: x.l, noun: NOUN[x.k] || `Your ${x.l.replace(/^./, c => c.toLowerCase())}`, pts: P(cis, r => r.scales?.[x.k]), scale: x, smooth: true, near: .25, err: .8, need: 14, most: 28, of: 'check-ins' });
-  out.push({ k: 'weight', g: 'Body', l: 'Weight', noun: 'Your weight', unit: wu(), pts: P([...cis, ...hl, ...wk], r => r.weight ?? r.meas?.weight), near: wu() === 'kg' ? .5 : 1, err: wu() === 'kg' ? .7 : 1.5, need: 6, most: 14, span: wu() === 'kg' ? 5 : 10, of: 'readings' });
+  out.push({ k: 'weight', g: 'Body', l: 'Weight', noun: 'Your weight', unit: wu(), pts: daily(P([...cis, ...hl, ...wk], r => r.weight ?? r.meas?.weight)), near: wu() === 'kg' ? .5 : 1, err: wu() === 'kg' ? .7 : 1.5, need: 6, most: 14, span: wu() === 'kg' ? 5 : 10, of: 'readings' });
   for (const m of s.measures) out.push({ k: 'm:' + m.k, g: 'Body', l: m.l, noun: `Your ${m.l.toLowerCase()}`, unit: lu(), pts: P(wk, r => r.meas?.[m.k]), near: .5 * big, err: .4 * big, span: 3 * big, ...tape });
   for (const [a, b, l, noun, good, held, solved] of RATIOS) {
     if (![a, b].every(k => s.measures.some(m => m.k === k))) continue;

@@ -58,21 +58,26 @@ export const lowOk = async () => { await saveSet(d => { d.lowSeen = U.today(); }
 export function labsDue(t = U.today()) {
   const { labEvery: every, startDate: start } = S.set; if (every === 0) return null;
   const last = L('lab')[0]?.date || '', from = last > start ? last : start, draws = L('appt').filter(a => a.kind === 'Blood draw');
+  const months = every || (U.addMonths(from, 3) <= U.addMonths(start, 12) ? 3 : 6), due = U.addMonths(from, months), soon = due > t ? due : t;
+  // A hormone check-in close to then goes better with the results in hand, so aim for a week before it. One that's
+  // much earlier than the labs doesn't move them.
+  const visit = L('appt').filter(a => a.kind === 'Hormone check-in' && a.date >= t && a.date < U.add(soon, 7) && U.diff(a.date, due) <= Math.min(45, 10 * months)).at(-1)?.date || '', aim = visit && U.add(visit, -7);
   return {
-    date: U.addMonths(from, every || (U.addMonths(from, 3) <= U.addMonths(start, 12) ? 3 : 6)),
+    date: aim && aim < due ? aim : due, visit,
     booked: draws.filter(a => a.date >= t).at(-1), // the soonest one
     waiting: draws.find(a => a.date < t && a.date > last && U.diff(a.date, t) <= 30) // drawn, but no results yet
   };
 }
 // The day midway between shots closest to a date, when levels are in the middle too. A working day where there is one,
 // since many labs close at weekends and on big holidays. Only with one kind of shot, at least four days apart.
-export function labDay(near, t = U.today()) {
+// With a visit to be ready for, it's before that, and three days before or more where it can be.
+export function labDay(near, visit = '', t = U.today()) {
   const ms = injMeds(), m = ms[0], every = m && doseOn(m).interval; if (ms.length !== 1 || every < 4) return null;
   const from = near > t ? near : t, last = lastInj(m.id)?.date, due = nextDue(m) < t ? t : nextDue(m), days = [];
   for (let shot = last || due, next = last ? due : U.add(due, every); shot <= U.add(from, every); shot = next, next = U.add(next, every))
     for (let off = 2; off <= every - 2; off++) {
       const d = U.add(shot, off), mid = Math.abs(off - every / 2), shut = !(U.pd(d).getDay() % 6) || /-(01-01|07-04|12-25)$/.test(d);
-      if (d >= t && d < next && mid <= 1.5) days.push([Math.abs(U.diff(d, from)) + 3 * mid + (shut ? 20 : 0), d]);
+      if (d >= t && d < next && mid <= 1.5 && !(visit && d >= visit)) days.push([Math.abs(U.diff(d, from)) + 3 * mid + (shut ? 20 : 0) + (visit && U.diff(d, visit) < 3 ? 20 : 0), d]);
     }
   return days.sort((a, b) => a[0] - b[0])[0]?.[1] || null;
 }
@@ -80,14 +85,14 @@ export function labRows() {
   const t = U.today(), d = labsDue(); if (!d) return [];
   if (d.waiting) return [item('Add your lab results', `From ${U.fmt(d.waiting.date, { wd: 1 })}`, { a: 'labadd', data: `data-d="${d.waiting.date}"`, go: 'Add' })];
   if (d.booked || U.diff(t, d.date) > 14) return [];
-  const mid = labDay(d.date);
-  return [item('Labs due', `${d.date < t ? `Since ${U.fmt(d.date)}` : d.date === t ? 'Today' : `Around ${U.fmt(d.date)}`}${mid ? `. ${mid === t ? 'Today' : U.fmt(mid, { wd: 1 })} is about midway between shots` : ''}`, { a: 'labbook', go: 'Book' })];
+  const mid = labDay(d.date, d.visit);
+  return [item('Labs due', `${d.visit ? `Before your visit ${d.visit === t ? 'today' : `on ${U.fmt(d.visit, { wd: 1, year: 0 })}`}` : d.date < t ? `Since ${U.fmt(d.date)}` : d.date === t ? 'Today' : `Around ${U.fmt(d.date)}`}${mid ? `. ${mid === t ? 'Today' : U.fmt(mid, { wd: 1 })} is about midway between shots` : ''}`, { a: 'labbook', go: 'Book' })];
 }
 const EVERY = [['', 'Every 3 months, then every 6'], [1, 'Every month'], [2, 'Every 2 months'], [3, 'Every 3 months'], [4, 'Every 4 months'], [6, 'Every 6 months'], [12, 'Once a year'], [0, "Don't remind me"]];
 export function labNext() {
-  const d = labsDue(), t = U.today(), mid = d && !d.booked && labDay(d.date), how = EVERY.find(e => String(e[0]) === String(S.set.labEvery ?? ''))?.[1] || '';
-  const title = !d ? 'No reminder' : d.booked ? `Booked for ${U.fmt(d.booked.date, { wd: 1 })}` : d.date < t ? `Due since ${U.fmt(d.date)}` : `Due around ${U.fmt(d.date, { year: 1 })}`;
-  return `<section class="sec"><h2>Next labs</h2>${item(title, d ? how : '', { a: 'labevery', go: 'Change' })}${mid ? `<p class="sm" style="margin-top:8px"><b>${mid === t ? 'Today' : U.fmt(mid, { wd: 1 })}</b> would be a good day. It's about midway between shots, when levels are neither at their highest nor their lowest. Check with your provider first, since some want a different day.</p>` : ''}${d && !d.booked ? '<button class="lnk" data-a="labbook">Book a blood draw</button>' : ''}</section>`;
+  const d = labsDue(), t = U.today(), mid = d && !d.booked && labDay(d.date, d.visit), how = EVERY.find(e => String(e[0]) === String(S.set.labEvery ?? ''))?.[1] || '';
+  const title = !d ? 'No reminder' : d.booked ? `Booked for ${U.fmt(d.booked.date, { wd: 1 })}` : d.visit ? `Due before your visit ${d.visit === t ? 'today' : `on ${U.fmt(d.visit, { wd: 1, year: 0 })}`}` : d.date < t ? `Due since ${U.fmt(d.date)}` : `Due around ${U.fmt(d.date, { year: 1 })}`;
+  return `<section class="sec"><h2>Next labs</h2>${item(title, d ? how : '', { a: 'labevery', go: 'Change' })}${mid ? `<p class="sm" style="margin-top:8px"><b>${mid === t ? 'Today' : U.fmt(mid, { wd: 1 })}</b> would be a good day. ${!d.visit ? "It's about" : U.diff(mid, d.visit) < 3 ? "It's before your visit and about" : "It leaves time for results to come back, and it's about"} midway between shots, when levels are neither at their highest nor their lowest. Check with your provider first, since some want a different day${d.visit ? ' or draw it at the visit' : ''}.</p>` : ''}${d && !d.booked ? '<button class="lnk" data-a="labbook">Book a blood draw</button>' : ''}</section>`;
 }
 export function labEveryForm() {
   sheet('When labs are due', `${F.sel('every', 'Remind me', EVERY, S.set.labEvery ?? '')}
@@ -96,7 +101,7 @@ export function labEveryForm() {
     const v = U.num(fd.get('every')); await saveSet(d => { if (v == null) delete d.labEvery; else d.labEvery = v; }); rerender(); toast('Saved');
   });
 }
-export const labBook = () => { const d = labsDue(), t = U.today(); apptForm(null, { kind: 'Blood draw', date: labDay(d?.date || t) || (d && d.date > t ? d.date : U.add(t, 1)) }); };
+export const labBook = () => { const d = labsDue(), t = U.today(); apptForm(null, { kind: 'Blood draw', date: labDay(d?.date || t, d?.visit) || (d && d.date > t ? d.date : U.add(t, 1)) }); };
 
 // ---------- hair removal ----------
 const WHERE = ['Face', 'Neck', 'Chest', 'Stomach', 'Back', 'Underarms', 'Arms', 'Bikini area', 'Legs'];

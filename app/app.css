@@ -192,7 +192,9 @@ details[open] > summary .go { visibility: hidden; }
 .dots input:checked + i, .dots [aria-pressed=true] i { background: var(--act); border-color: var(--act); }
 .dots input:focus-visible + i { outline: 3px solid var(--rose); outline-offset: 2px; }
 .scale .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(48px, 1fr)); gap: 6px; }
-.scale.four .opts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* four across where the words fit, otherwise two by two */
+.scale.four .opts { grid-template-columns: repeat(auto-fit, minmax(min(50% - 3px, max(25% - 4.5px, (20rem - 100%) * 999)), 1fr)); }
+.scale.four label span { font-size: 0.875rem; }
 .scale label { position: relative; } .scale input { position: absolute; opacity: 0; inset: 0; }
 .scale label span { display: grid; place-items: center; min-height: 46px; border-radius: 13px; background: var(--soft); font-weight: 600; font-size: 0.9375rem; }
 .scale input:checked + span { background: var(--act); color: var(--onact); }

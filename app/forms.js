@@ -242,26 +242,30 @@ const untracked = (was, list) => Object.fromEntries(Object.entries(was || {}).fi
 // ---------- weekly body check ----------
 // Measuring the same place each time matters more than which place.
 const WHERE = { bust: 'fullest part', underbust: 'just below, snug', waist: 'narrowest part', belly: 'at your belly button', hips: 'widest part', thigh: 'widest part', arm: 'halfway, relaxed', shoulders: 'widest part' };
+// Two weeks in is the earliest there's a change to rate. Ratings saved before then can still be edited.
+const tooSoon = d => U.diff(S.set.startDate, d) < 14;
 const both = (a, b) => { const l = [a, b].map(U.num).filter(v => v != null); return l.length ? U.r2(U.avg(l)) : null; };
 export function weeklyForm(rec) {
   const s = S.set, isNew = !rec, full = rec ? !!Object.keys(rec.areas || {}).length : fullDue(U.today());
   const others = L('weekly').filter(r => !rec || r.id !== rec.id), prev = others[0], lastRated = rated().find(r => r.id !== rec?.id);
-  rec = rec || { type: 'weekly', date: U.today(), meas: {}, areas: Object.fromEntries(Object.entries(lastRated?.areas || {}).map(([k, v]) => [k, { lvl: v.lvl }])) };
+  const ask = !!s.areas.length && (!!Object.keys(rec?.areas || {}).length || !tooSoon(rec?.date || U.today()));
+  rec = rec || { type: 'weekly', date: U.today(), meas: {}, areas: ask ? Object.fromEntries(Object.entries(lastRated?.areas || {}).map(([k, v]) => [k, { lvl: v.lvl }])) : {} };
   const ms = [{ k: 'weight', l: `Weight (${wu()})`, wk: true }, ...s.measures.map(m => ({ ...m, wk: everyWeek(m), l: `${esc(m.l)} (${lu()})${WHERE[m.k] ? `<small>${WHERE[m.k]}</small>` : ''}` }))];
   const often = ms.filter(m => m.wk), slow = ms.filter(m => !m.wk), open = full || slow.some(m => rec.meas?.[m.k] != null);
   // The belly is measured twice and averaged, since the tape rarely lands in exactly the same place.
   const was = m => { const r = others.find(x => x.meas?.[m.k] != null); return r ? `placeholder="${U.r1(r.meas[m.k])}"` : ''; };
   const field = m => m.k !== 'belly' ? F.num('m_' + m.k, m.l, rec.meas?.[m.k], was(m))
     : `<div class="twice"><div class="grid2">${F.num('m_belly', m.l, rec.meas?.belly, was(m))}${F.num('belly2', `${esc(m.l.split(' (')[0])} again (${lu()})<small>tape off, then back on</small>`, '')}</div><p class="hint" id="avg" aria-live="polite"></p></div>`;
-  const names = [...slow.slice(0, 3).map(m => s.measures.find(x => x.k === m.k).l), s.areas.length && 'changes you notice'].filter(Boolean), next = fullCheck();
+  const names = [...slow.slice(0, 3).map(m => s.measures.find(x => x.k === m.k).l), ask && 'what has changed'].filter(Boolean), next = fullCheck();
   const body = `
     ${F.date('date', 'Date', rec.date, `required max="${today()}"`)}
     <div class="formsec"><h3>Measurements</h3><p class="hint">Same time of day each week, tape level and snug but not tight.${prev ? ' Last time is in grey.' : ''}</p>
       <div class="grid2">${often.map(field).join('')}</div></div>
-    ${slow.length || s.areas.length ? `<details class="formsec" id="slow" ${open ? 'open' : ''}><summary class="it"><span class="grow"><b>Once a month</b><small>${open ? (isNew ? 'Everything else. Leave out what you like.' : 'Everything else') : `${esc(cap(joined(names).toLowerCase()))}. Next around ${U.fmt(next, { year: 0 })}.`}</small></span><span class="go">Show</span></summary>
+    ${slow.length || ask ? `<details class="formsec" id="slow" ${open ? 'open' : ''}><summary class="it"><span class="grow"><b>Once a month</b><small>${open ? (isNew ? 'Everything else. Leave out what you like.' : 'Everything else') : `${esc(cap(joined(names).toLowerCase()))}. Next around ${U.fmt(next, { year: 0 })}.`}</small></span><span class="go">Show</span></summary>
       ${slow.length ? `<div class="grid2">${slow.map(field).join('')}</div>` : ''}
-      ${s.areas.length ? `<h3>Changes you've noticed so far</h3><p class="hint">Compared with before you started. ${lastRated && isNew ? 'Carried over from last time, so adjust what has moved.' : ''}</p>
-      ${s.areas.map(a => `<div class="area">${F.scale('a_' + a.k, a.l, rec.areas?.[a.k]?.lvl, '', '', LEVELS.map((l, i) => [i, l]))}
+      ${!ask && s.areas.length && isNew ? `<p class="hint">From ${U.fmt(U.add(s.startDate, 14))}, this also asks what has changed since you started.</p>` : ''}
+      ${ask ? `<h3>What has changed since you started?</h3><p class="hint">Rate the change, not how much there is.${lastRated && isNew ? ' Your last ratings are filled in, so adjust what has moved.' : ''}</p>
+      ${s.areas.map(a => `<div class="area">${F.scale('a_' + a.k, a.l, rec.areas?.[a.k]?.lvl, '', '', LEVELS.map((l, i) => [i, i ? l : 'No change']))}
         <input name="n_${a.k}" class="f" style="margin-top:10px" aria-label="Note about ${esc(a.l.toLowerCase())}" placeholder="Note (optional)" value="${esc(rec.areas?.[a.k]?.note || '')}"></div>`).join('')}` : ''}</details>` : ''}
     <div class="formsec"><h3>Reflection</h3>${F.area('note', 'How do you feel, in your body and in your head?', rec.note)}</div>`;
   let seen = open; // ratings are only saved once you've looked at them
