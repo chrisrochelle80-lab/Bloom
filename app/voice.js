@@ -5,6 +5,7 @@ import * as U from './util.js';
 import { S, L, F, item, top, after, commit, find, shown, suggests, sheet, toast, rerender, blobUrl, shareOrDownload } from './core.js';
 import { voiceOf } from './pitch.js';
 import { bright } from './resonance.js';
+import { rangeWord, rangeBar } from './charts.js';
 import { decode, bothSides } from './sound.js';
 const { $, $$, esc } = U;
 
@@ -75,22 +76,15 @@ async function catchUp() {
 }
 // Where a voice falls. The pitch ranges are the ones speech therapists use (Adler, Hirsch and Mordaunt), and the
 // resonance ones are where men's and women's voices part: 27% of men and 19% of women land in the middle one, going by
-// the 93 adults in Hillenbrand's 1995 measurements. ends are the first and last places a mark can go.
-const RANGES = ['Masculine', 'Androgynous', 'Feminine'];
-const PITCH = { h: 'Pitch', trend: 'pitch', get: r => r.hz, unit: ' Hz', big: ' Hz', from: 150, to: 185, ends: [80, 255], near: 5 };
-const RESO = { h: 'Resonance', trend: 'reso', get: r => r.res && bright(r.res), unit: '', big: ' of 100', from: 40, to: 60, ends: [0, 100], near: 4 };
-const rangeOf = (k, v) => v < k.from ? 0 : v <= k.to ? 1 : 2;
-const rangeWord = (k, v) => { const i = rangeOf(k, v), j = [v - k.near, v + k.near].map(x => rangeOf(k, x)).find(x => x !== i); return `<b>${RANGES[i].toLowerCase()}</b> range${j == null ? '' : `, close to ${RANGES[j].toLowerCase()}`}`; };
-function ranges(k, now, was) {
-  const stops = [k.ends[0], k.from, k.to, k.ends[1]], at = v => { const i = rangeOf(k, v); return ((i + Math.max(.06, Math.min(.94, (v - stops[i]) / (stops[i + 1] - stops[i])))) * 100 / 3).toFixed(1); };
-  return `<div class="zones"><ul>${RANGES.map((l, i) => `<li ${i === rangeOf(k, now) ? 'aria-current="true"' : ''}><b>${l}</b><small>${[`Under ${k.from}`, `${k.from} to ${k.to}`, `Over ${k.to}`][i]}${k.unit}</small></li>`).join('')}</ul>${was == null ? '' : `<i class="was" style="left:${at(was)}%"></i>`}<i style="left:${at(now)}%"></i></div>`;
-}
+// the 93 adults in Hillenbrand's 1995 measurements.
+const PITCH = { h: 'Pitch', trend: 'pitch', get: r => r.hz, unit: ' Hz', big: ' Hz', from: 150, to: 185, ends: [80, 255], near: 5, each: ['Under 150 Hz', '150 to 185 Hz', 'Over 185 Hz'] };
+const RESO = { h: 'Resonance', trend: 'reso', get: r => r.res && bright(r.res), unit: '', big: ' of 100', from: 40, to: 60, ends: [0, 100], near: 4, each: ['Under 40', '40 to 60', 'Over 60'] };
 function numSec(k, a, b, all, more, none) {
   const day = r => U.fmt(r.date), v = r => r && k.get(r), two = v(a) && v(b) && a.id !== b.id, one = !two && all.find(v), by = two && v(b) - v(a), now = two ? b : one;
   const head = two ? `<p class="bigsize">${v(a)} to ${v(b)}${k.unit}</p><p>${Math.abs(by) <= 5 ? 'About the same' : `${by > 0 ? 'Up' : 'Down'} ${Math.abs(by)}${k.unit}`} from ${day(a)} to ${day(b)}. That's now in the ${rangeWord(k, v(b))}.</p>`
     : one ? `<p class="bigsize">${v(one)}${k.big}</p><p>That's in the ${rangeWord(k, v(one))}.</p>`
       : all.some(waiting) ? '<p role="status">Working it out…</p>' : `<p>${none}</p>`;
-  return `<section class="sec"><h2>${k.h}</h2>${head}${now ? ranges(k, v(now), two ? v(a) : null) : ''}${two ? '<p class="key vk"><span><i class="was"></i>Then</span><span><i></i>Now</span></p>' : ''}
+  return `<section class="sec"><h2>${k.h}</h2>${head}${now ? rangeBar(k, v(now), { was: two ? v(a) : null }) : ''}
     ${one ? `<p class="hint">Recorded on ${day(one)}${k === PITCH ? `, mostly between ${one.hzLo} and ${one.hzHi}\u00a0Hz` : ''}.</p>` : ''}${now && !waiting(all[0]) && !v(all[0]) ? '<p class="hint">Your latest one was too short or noisy to measure.</p>' : ''}
     <details><summary class="lnk">What this number means</summary>${more.map((p, i) => `<p${i ? ' style="margin-top:8px"' : ''}>${p}</p>`).join('')}</details>
     ${all.filter(v).length > 1 ? `<button class="lnk" data-a="trend" data-f="${k.trend}">See it in Trends</button>` : ''}</section>`;

@@ -98,3 +98,16 @@ export function cycleChart(el, { av, hi, lo, span, min, max, fmt, label }) {
     ${av.map((v, i) => `<circle cx="${X(i)}" cy="${Y(v)}" r="${i === hi || i === lo ? 6 : 4}" fill="var(--act)" stroke="var(--bg)" stroke-width="2"/>${i === hi || i === lo ? `<text x="${X(i)}" y="${Y(v) + (i === hi ? -11 : 11 + 11 * z)}" text-anchor="middle" class="v">${esc(fmt(v))}</text>` : ''}
       ${i ? `<text x="${X(i)}" y="${H - 5}" text-anchor="middle">${i}</text>` : `<path d="M${X(0)},${H - 4}q-6,-7 0,-14q6,7 0,14Z" fill="var(--rose)"/>`}`).join('')}</svg>`;
 }
+
+// ---------- ranges ----------
+// Where a number falls among three ranges side by side, always masculine to feminine, left to right. from and to are
+// the edges of the middle one, and ends the first and last places a mark can go. They can run high to low.
+const RANGES = ['Masculine', 'Androgynous', 'Feminine'];
+export const rangeOf = (k, v) => { const d = Math.sign(k.to - k.from), n = Math.round(v * 1000) / 1000 * d; return n < k.from * d ? 0 : n <= k.to * d ? 1 : 2; };
+export const rangeWord = (k, v) => { const i = rangeOf(k, v), j = [v - k.near, v + k.near].map(x => rangeOf(k, x)).find(x => x !== i); return `<b>${RANGES[i].toLowerCase()}</b> range${j == null ? '' : `, close to ${RANGES[j].toLowerCase()}`}`; };
+// A solid mark for now, with a ring for then and a line for what you're aiming at if there are any.
+export function rangeBar(k, now, { was, aim, aimed = 'Goal' } = {}) {
+  const stops = [k.ends[0], k.from, k.to, k.ends[1]], put = (v, c) => { if (v == null) return ''; const i = rangeOf(k, v), part = (v - stops[i]) / (stops[i + 1] - stops[i]); return `<i class="${c}" style="left:${((i + Math.max(.06, Math.min(.94, part))) * 100 / 3).toFixed(1)}%"></i>`; };
+  return `<div class="zones"><ul>${RANGES.map((l, i) => `<li ${i === rangeOf(k, now) ? 'aria-current="true"' : ''}><b>${l}</b><small>${k.each[i]}</small></li>`).join('')}</ul>${put(aim, 'aim')}${put(was, 'was')}${put(now, 'now')}</div>
+    ${was == null && aim == null ? '' : `<p class="key vk">${was == null ? '' : '<span><i class="was"></i>Then</span>'}<span><i></i>Now</span>${aim == null ? '' : `<span><i class="aim"></i>${aimed}</span>`}</p>`}`;
+}

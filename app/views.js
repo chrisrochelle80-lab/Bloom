@@ -1,6 +1,6 @@
 // Main screens: Today, Journal, Photos, Compare, Trends.
 import * as U from './util.js';
-import { lineChart, spark, cycleChart } from './charts.js';
+import { lineChart, spark, cycleChart, rangeWord, rangeBar } from './charts.js';
 import {
   S, L, med, injMeds, pillMeds, vol, doseOn, regimens, nextDue, lastInj, suggestSite, siteName, siteLong, activeVial, vials, expired, longOpen, dosesLeft, pillDaysLeft, planOn, drafts, draftKey, cap, onSchedule, adherence, milestones, poseName, POSES, HAIR,
   LEVELS, ICON, word, monthMarks, recapTitle, arrivals, arrived, unread, shotLately, backupDue, item, top, shown, wu, lu, standalone, suggests, rated, fullDue, blobUrl, after, rerender, weekly, dueOn, nextDueDay
@@ -380,6 +380,20 @@ function firstWeeks(all) {
     s.measures.length && row('Measurements', tape, 4, 'After 4 body checks, it can see past a slipping tape.', 'weekly', !L('weekly').some(r => r.date > U.add(t, -6)) && 'Do a body check'),
     s.labs.length && labs < 2 && row('Labs', labs, 2, 'With 2 results, you can see what changed between them.', 'labadd', 'Add results')].filter(Boolean).join('');
 }
+// Waist to hips is the one shape ratio with averages worth showing: 0.88 for women and 0.96 for men, each give or take
+// 0.08, in a US survey of 16,000 adults. A step is about what a first year does. It stops off at 0.96, then at 0.88.
+const CURVE = { from: .96, to: .88, ends: [1.12, .72], near: .02, each: ['Over 0.96', '0.88 to 0.96', 'Under 0.88'] };
+const nextStep = v => v < .895 ? null : U.r2(Math.max(v > .975 ? .96 : .88, v - .04));
+function curve(x, tn, goal) {
+  const told = tn && tn.dir != null, last = x.pts.at(-1)[1], now = U.r2(told ? tn.b : last), aim = goal ? goal.target : nextStep(now), { held, solved, at, solve } = x.ratio, inch = n => `${U.r1(n)} ${lu()}`;
+  return `<section class="sec"><h2>Where that falls</h2><p>${now.toFixed(2)} is in the ${rangeWord(CURVE, now)}.${x.pts.length === 1 ? " That's your starting point." : ''}</p>${rangeBar(CURVE, now, { was: told ? U.r2(tn.a) : null, aim, aimed: goal ? 'Goal' : 'Next step' })}
+    ${goal ? '' : `<p style="margin-top:14px">${aim ? `A good next step is <b>${aim.toFixed(2)}</b>. With ${held} at ${inch(at)}, that's ${solved} of ${inch(solve(aim))}, or a little more if your hips grow.` : "There's no need to aim lower than this."}</p>`}
+    ${!goal && shown('goals') ? `<button type="button" class="lnk" data-a="goalfor" data-f="${x.k}" ${aim ? `data-v="${aim}"` : ''}>Set a goal for waist to hips</button>` : ''}
+    <details><summary class="lnk">What this number means</summary><p>It's your waist divided by your hips, so lower means more curve. In a large US survey, women averaged 0.88 and men 0.96. About half of women are under 0.88, half of men are over 0.96, and a third of each are in between.</p>
+      <p style="margin-top:8px">In one study of estrogen-based care, it went down by about 0.03 in the first year, mostly because hips grew.</p>
+      <p style="margin-top:8px">There's no ideal number. You may see 0.7 called one, but very few women are near it.</p>
+      <a class="lnk out" href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5825095/table/pone.0193368.t001" target="_blank" rel="noopener noreferrer">See the survey</a></details></section>`;
+}
 const MANY = 260; // more single readings than this only blur the line
 export function vTrends() {
   const s = S.set, t = U.today(), tr = S.ui.tr ||= { range: 0, sel: '' }, all = measuresAll();
@@ -427,8 +441,9 @@ export function vTrends() {
   return `<header class="say ${x ? '' : 'short'}"><div class="wrap"><h1>${esc(h)}</h1><p>${esc(p)}</p></div></header><div class="wrap">
     ${x ? '<div class="chart" id="main" style="min-height:216px"></div>' : ''}
     ${x ? `<p class="hint">${[x.smooth && (x.pts.filter(q => q[0] >= x0).length > MANY ? 'Line is a 7-day average.' : `Line is a 7-day average, dots are single ${x.of}.`), ir.length && 'Pink petals are shots.', 'Drag to read a day.'].filter(Boolean).join(' ')}</p>` : ''}
-    ${goal ? `<button type="button" class="lnk" data-a="goal" data-id="${goal.id}">See your goal</button>` : aims ? `<button type="button" class="lnk" data-a="goalfor" data-f="${esc(x.k)}">Set a goal for ${esc(x.l.toLowerCase())}</button>` : ''}
+    ${goal ? `<button type="button" class="lnk" data-a="goal" data-id="${goal.id}">See your goal</button>` : aims && x.k !== 'r:waist-hips' ? `<button type="button" class="lnk" data-a="goalfor" data-f="${esc(x.k)}">Set a goal for ${esc(x.l.toLowerCase())}</button>` : ''}
     ${early && !x ? '' : `<div class="seg" style="margin-top:14px">${[[30, '30 days'], [90, '90 days'], [365, 'Year'], [0, 'All']].map(([v, l]) => `<button type="button" class="${tr.range === v ? 'on' : ''}" aria-pressed="${tr.range === v}" data-a="range" data-f="${v}">${l}</button>`).join('')}</div>`}
+    ${x?.k === 'r:waist-hips' ? curve(x, tn, goal) : ''}
     ${early}
     ${bt ? `<section class="sec"><h2>Between shots</h2><p class="sm">${esc(bt.text)}</p><div class="chart" id="cyc"></div><p class="hint">Averages across ${bt.n} shots. Pink is shot day, and the numbers are days after it.${bt.clear ? ' Worth telling your provider about if it keeps showing up.' : ''}</p></section>` : ''}
     ${groups && (!early || all.some(m => m.err && thenNow(m, x0))) ? `<p class="hint" style="margin-top:26px">${ONE_OR_TWO}</p>` : ''}${groups}

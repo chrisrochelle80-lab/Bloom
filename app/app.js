@@ -88,7 +88,7 @@ const ACT = {
   rk: d => { S.ui.rk = +d.f; render(); },
   pair: d => { S.ui.cmp = { pose: find(d.id).pose, a: d.id, b: d.b }; location.hash = '#compare'; },
   goalnew: () => goalNew(),
-  goalfor: d => goalForm(null, 'num', { metric: d.f }),
+  goalfor: d => goalForm(null, 'num', { metric: d.f, ...(d.v ? { target: +d.v } : {}) }),
   gidea: d => goalIdea(+d.i, +d.j),
   goal: d => goalView(find(d.id)),
   gtick: d => { S.ui.ticked = d.id; return tickHabit(d.id); },
