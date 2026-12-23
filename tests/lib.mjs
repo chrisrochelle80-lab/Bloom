@@ -54,4 +54,5 @@ export const go = async (p, h) => { await p.evaluate(h => { location.hash = h; }
 export const tab = async (p, k) => { await go(p, 'trends'); await p.click(`.tgrp [data-f=${k}]`); };
 export const trend = async (p, k) => { await tab(p, { s: 'mind', m: 'shape', r: 'shape', l: 'labs', d: 'doses' }[/^(\w):/.exec(k)?.[1]] || 'body'); await p.click(`.tm[data-f="${k}"]`); await p.waitForTimeout(80); };
 export const hide = (p, h) => p.evaluate(h => { Object.defineProperty(document, 'hidden', { value: h, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, h);
-export const saved = async p => { await p.waitForFunction(() => !document.querySelector('#sheet').open); };
+// The form has closed, and the page has had its turn to redraw after that (the browser announces the close a moment later).
+export const saved = async p => { await p.waitForFunction(() => !document.querySelector('#sheet').open); await p.evaluate(async () => { for (let i = 0; i < 5; i++) await new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); }); };

@@ -1,7 +1,7 @@
 // Hair regrowth: red light sessions on set days, hairline and crown photos, and the scalp hair rating.
 // The days live in S.set.regrow = { days, mins }; each session is a { type: 'light', date, mins, note } record, one a day.
 import * as U from './util.js';
-import { S, L, F, ICON, shown, suggests, WD, HAIR, LEVELS, item, top, dueOn, nextDueDay, freqText, poseName, commit, put, saveSet, sheet, toast, rerender } from './core.js';
+import { S, L, F, veilNote, ICON, shown, suggests, WD, HAIR, LEVELS, item, top, dueOn, nextDueDay, freqText, poseName, commit, put, saveSet, sheet, toast, rerender } from './core.js';
 import { deleter } from './forms.js';
 import { monday } from './goals.js';
 const { esc } = U;
@@ -54,7 +54,7 @@ export function vRegrow() {
   const photos = hairPhotos(), pairs = HAIR.map(k => { const l = photos.filter(p => p.pose === k); return l.length > 1 && U.diff(l.at(-1).date, l[0].date) >= 7 ? [k, l.at(-1), l[0]] : null; }).filter(Boolean);
   const alone = HAIR.filter(k => !pairs.some(p => p[0] === k)).map(k => photos.find(p => p.pose === k)).filter(Boolean);
   const side = (p, w) => `<span><img src="${p.thumb}" alt="${esc(poseName(p.pose))}"><small>${w}, ${U.fmt(p.date)}</small></span>`;
-  const pics = `<section class="sec"><div class="gh"><h2>Then and now</h2>${photos.length ? '<button class="lnk" data-a="hairshoot">Take new</button>' : ''}</div>
+  const pics = `<section class="sec"><div class="gh"><h2>Then and now</h2>${photos.length ? '<button class="lnk" data-a="hairshoot">Take new</button>' : ''}</div>${photos.length ? veilNote() : ''}
       ${pairs.map(([k, a, b]) => `<h3>${poseName(k)}</h3><button type="button" class="pair" data-a="pair" data-id="${a.id}" data-b="${b.id}">${side(a, 'Then')}${side(b, 'Now')}</button>`).join('')}
       ${alone.length ? `<div class="pgrid" style="margin-top:12px">${alone.map(p => `<button data-a="photo" data-id="${p.id}" aria-label="${esc(poseName(p.pose))}, ${U.fmt(p.date)}"><img src="${p.thumb}" alt=""><span>${esc(poseName(p.pose))}</span></button>`).join('')}</div><p class="hint">Take the same ones in about a month and they'll show up side by side.</p>` : ''}
       ${photos.length ? '' : '<p>Hair changes too slowly to see in the mirror. Take the same two photos once a month, in the same light, with dry hair.</p><button class="btn soft wide" style="margin-top:14px" data-a="hairshoot">Take your first ones</button>'}</section>`;

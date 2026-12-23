@@ -3,7 +3,7 @@ import * as U from './util.js';
 import { spark } from './charts.js';
 import { measuresAll, rolling, thenNow, rowText, ONE_OR_TWO } from './views.js';
 import { goalName, goalMetrics, amount, progress, times } from './goals.js';
-import { S, L, LEVELS, POSES, HAIR, item, top, after, monthMarks, recapTitle, arrivals, rated, onSchedule, adherence, offDays, pillMeds } from './core.js';
+import { S, veilNote, L, LEVELS, POSES, HAIR, item, top, after, monthMarks, recapTitle, arrivals, rated, onSchedule, adherence, offDays, pillMeds } from './core.js';
 const { $$, esc } = U;
 
 export function vRecap() {
@@ -19,7 +19,7 @@ export function vRecap() {
     return now && U.diff(then.date, now.date) >= 7 ? { l: p.l, then, now } : null;
   }).filter(Boolean), pairs = [...both(POSES.filter(p => p.k !== 'other' && !HAIR.includes(p.k))).slice(0, 3), ...both(POSES.filter(p => HAIR.includes(p.k)))];
   const side = (p, w, l) => `<span><img src="${p.thumb}" alt="${esc(l)}"><small>${w}, ${U.fmt(p.date)}</small></span>`;
-  const photoSec = pairs.length ? `<section class="sec"><h2>Photos</h2>${pairs.map(q => `<button type="button" class="pair" data-a="pair" data-id="${q.then.id}" data-b="${q.now.id}">${side(q.then, 'Then', q.l)}${side(q.now, 'Now', q.l)}</button>`).join('')}<p class="hint">Tap a pair to compare it with the slider.</p></section>` : '';
+  const photoSec = pairs.length ? `<section class="sec"><h2>Photos</h2>${veilNote()}${pairs.map(q => `<button type="button" class="pair" data-a="pair" data-id="${q.then.id}" data-b="${q.now.id}">${side(q.then, 'Then', q.l)}${side(q.now, 'Now', q.l)}</button>`).join('')}<p class="hint">Tap a pair to compare it with the slider.</p></section>` : '';
 
   // Numbers: the first few readings against the latest few of the month. Only what was logged this month.
   const nums = measuresAll().map(x => {

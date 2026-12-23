@@ -1,12 +1,13 @@
 // Boot, router, new-day refresh, updates and click actions.
 import { DB } from './db.js';
 import * as U from './util.js';
-import { S, DEF, HAIR, find, med, hooks, afterQ, toast, saveSet, saveFailed, commit, put, startMoves, drafts, draftKey, sheet, initSheet, closeSheet } from './core.js';
+import { S, DEF, HAIR, find, med, hooks, afterQ, toast, saveSet, saveFailed, commit, put, startMoves, drafts, draftKey, sheet, initSheet, closeSheet, shareOrDownload } from './core.js';
 import { vToday, vJournal, journalList, vPhotos, vCompare } from './views.js';
 import { vTrends, vTrend, tabOf } from './trends.js';
-import { vMore, vMeds, vLabs, vAppts, vMilestones, vSettings, vSetup, labDefsForm, eraseForm, pinForm, importForm, vHealth, healthPaste, runShortcut, pagesForm, suggestForm } from './pages.js';
-import { injForm, checkinForm, weeklyForm, labForm, apptForm, questionForm, firstForm, letterForm, letterView, tapMood, medForm, refillForm, vialForm, supplyForm, shootForm, photoView, blank, quickAdd, togglePill, prnPill, pillDay, startFix, reopen, FORMS } from './forms.js';
+import { vMore, vMeds, vLabs, vAppts, vMilestones, vSettings, vSetup, labDefsForm, eraseForm, pinForm, faceForm, importForm, vHealth, healthPaste, runShortcut, pagesForm, suggestForm } from './pages.js';
+import { injForm, checkinForm, weeklyForm, labForm, bpForm, apptForm, questionForm, firstForm, letterForm, letterView, tapMood, medForm, refillForm, vialForm, supplyForm, shootForm, photoView, blank, quickAdd, togglePill, prnPill, pillDay, startFix, reopen, FORMS } from './forms.js';
 import { vSummary, sharePdf } from './summary.js';
+import { vVisit, visitPdf } from './visit.js';
 import { vRecap } from './recap.js';
 import { vGoals, goalNew, goalForm, goalIdea, goalView, tickHabit, finish } from './goals.js';
 import { vSigns, lowOk, vHair, vSizes, labEveryForm, labBook, hairForm, sizeForm } from './care.js';
@@ -19,12 +20,12 @@ import { vReminders, icsFile, calendarLeave, calendarGone } from './remind.js';
 import { awayAll, awayForm, awayNo } from './away.js';
 import { vShot, shotNote, stepTick, spotOk, spotForm } from './shot.js';
 import { backup, restore, lostFiles } from './backup.js';
-import { initLock, lock, whenUnlocked } from './lock.js';
+import { initLock, lock, whenUnlocked, dropFace, veil } from './lock.js';
 import { migrate } from './migrate.js';
 const { $, $$ } = U;
 
-const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, trend: vTrend, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth, recap: vRecap, goals: vGoals, signs: vSigns, shot: vShot, changes: vChanges, voice: vVoice, hair: vHair, regrow: vRegrow, sizes: vSizes, papers: vPapers, people: vPeople };
-const PARENT = { compare: 'photos', trend: 'trends', meds: 'more', labs: 'more', appts: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more', recap: 'more', goals: 'more', signs: 'more', shot: 'more', changes: 'more', voice: 'more', hair: 'more', regrow: 'more', sizes: 'more', papers: 'more', people: 'more' };
+const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, trend: vTrend, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, visit: vVisit, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth, recap: vRecap, goals: vGoals, signs: vSigns, shot: vShot, changes: vChanges, voice: vVoice, hair: vHair, regrow: vRegrow, sizes: vSizes, papers: vPapers, people: vPeople };
+const PARENT = { compare: 'photos', trend: 'trends', meds: 'more', labs: 'more', appts: 'more', visit: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more', recap: 'more', goals: 'more', signs: 'more', shot: 'more', changes: 'more', voice: 'more', hair: 'more', regrow: 'more', sizes: 'more', papers: 'more', people: 'more' };
 const view = $('#view');
 
 const theDay = () => U.today() + (U.lateNight() ? ' late' : '');
@@ -54,7 +55,7 @@ function render() {
 }
 hooks.render = render;
 hooks.reopen = reopen;
-addEventListener('hashchange', () => { if (!S.set) return; tapped = ''; S.ui.jq = ''; S.ui.plim = 0; closeSheet(); const back = shownPage === 'trend' && location.hash === '#trends'; render(); scrollTo(0, back ? S.ui.tr.y || 0 : 0); if (!back || !goTo(mark($$('[data-a=trend]', view).find(e => e.dataset.f === S.ui.tr.sel)))) toTop(); });
+addEventListener('hashchange', () => { if (!S.set) return; tapped = ''; S.ui.jq = ''; S.ui.plim = 0; closeSheet(); const back = shownPage === 'trend' && location.hash === `#${S.ui.tr.from || 'trends'}`; render(); scrollTo(0, back ? S.ui.tr.y || 0 : 0); if (!back || !goTo(mark($$('[data-a=trend]', view).find(e => e.dataset.f === S.ui.tr.sel)))) toTop(); });
 // Charts are drawn to fit, so redraw them when the width changes. Never redraw a page being typed in.
 let rt, wide = innerWidth;
 addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (innerWidth !== wide) { wide = innerWidth; if ($('#view .chart')) render(); } }, 200); });
@@ -72,7 +73,7 @@ setInterval(newDay, 30000);
 // One measurement's own page. Going back returns to the same place in the list, or to wherever it was opened from.
 function openTrend(k) {
   const list = shownPage === 'trends', tr = S.ui.tr || {};
-  if (shownPage !== 'trend') S.ui.tr = { range: list ? tr.range : 0, tab: tabOf(k), sel: k, y: list ? scrollY : 0, from: list ? '' : shownPage };
+  if (shownPage !== 'trend') S.ui.tr = { range: list ? tr.range : 0, tab: tabOf(k), sel: k, y: scrollY, from: list ? '' : shownPage };
   location.hash = '#trend';
 }
 hooks.trend = openTrend;
@@ -128,6 +129,7 @@ const ACT = {
   supply: d => supplyForm(S.set.supplies.find(x => x.id === d.id)),
   sup: async d => { await saveSet(s => { const x = s.supplies.find(y => y.id === d.id); x.count = Math.max(0, (x.count || 0) + +d.d); }); render(); },
   labadd: d => labForm(null, d.d),
+  bp: () => bpForm(), visitpdf: () => shareOrDownload(visitPdf()),
   labevery: () => labEveryForm(),
   labbook: () => labBook(),
   lowok: () => lowOk(),
@@ -161,7 +163,9 @@ const ACT = {
   hpaste: () => healthPaste(),
   cust: d => custForm(d.f),
   backup: () => backup(), backupall: () => backup(undefined, true), erase: eraseForm, pin: pinForm,
-  pinoff: async () => { await saveSet(d => { d.pin = null; delete d.pinTry; }); render(); toast('Passcode off'); },
+  pinoff: async () => { await dropFace(); await saveSet(d => { d.pin = null; delete d.pinTry; }); render(); toast('Passcode off'); },
+  face: () => faceForm(), faceoff: async () => { await dropFace(); render(); toast('Face ID off'); },
+  veil: () => { veil(true); toTop(); }, blur: async (d, el) => { await saveSet(x => { if (el.checked) delete x.blur; else x.blur = false; }); veil(el.checked); },
   reload: () => location.reload(),
   update: () => applyUpdate()
 };
@@ -289,7 +293,7 @@ async function boot() {
   S.recs = recs.filter(r => r.id !== 'settings');
   S.set = Object.assign(d, st || {});
   S.set.remind = { ...DEF().remind, ...(st?.remind || {}) };
-  lock();
+  veil(true); lock();
   try { await migrate(); } catch (e) { console.error(e); }
   render();
   window.bloomStarted = true;

@@ -136,7 +136,7 @@ export const DEF = () => ({
 // Pages under More can be hidden. They also leave Today, the Add list and the Journal's filters; entries are kept.
 export const shown = page => !(S.set.hide || []).includes(page);
 // Things Today suggests on its own. Any of them can be turned off.
-export const SUGGEST = [['start', 'Getting started', 'The first few days'], ['weekly', 'Body check', 'Once a week'], ['photos', 'Photos', 'Progress, hairline and crown'], ['spot', 'After a shot', 'How the spot feels the next day'], ['voice', 'Voice recording', 'Once a month'], ['health', 'Apple Health', 'When it hasn\'t synced today'], ['back', 'Looking back', 'Good moments and photos from months ago']];
+export const SUGGEST = [['start', 'Getting started', 'The first few days'], ['weekly', 'Body check', 'Once a week'], ['photos', 'Photos', 'Progress, hairline and crown'], ['spot', 'After a shot', 'How the spot feels the next day'], ['voice', 'Voice recording', 'Once a month'], ['bp', 'Blood pressure', 'In the week before a visit'], ['health', 'Apple Health', 'When it hasn\'t synced today'], ['back', 'Looking back', 'Good moments and photos from months ago']];
 export const suggests = k => !(S.set.quiet || []).includes(k);
 
 // ---------- body checks ----------
@@ -170,6 +170,37 @@ export const vol = (m, dose, v) => (strength(m, v) && dose != null) ? U.r3(dose 
 export const dayN = d => U.diff(S.set.startDate, d) + 1;
 export const wu = () => S.set.units === 'metric' ? 'kg' : 'lb';
 export const lu = () => S.set.units === 'metric' ? 'cm' : 'in';
+// ---------- visits ----------
+// The ones where someone looks at how you're doing, so not blood draws and the like.
+const ASIDE = ['Blood draw', 'Therapy', 'Voice training', 'Hair removal'], clinic = a => !ASIDE.includes(a.kind);
+export const nextVisit = (t = U.today()) => L('appt').filter(a => a.date >= t && clinic(a)).at(-1) || null;
+export const lastVisit = (t = U.today()) => L('appt').find(a => a.date < t && clinic(a)) || null;
+// Days with a blood pressure reading in the week up to a visit. Three or more is worth showing someone.
+export const BP_DAYS = 3;
+export const bpDays = date => new Set([...L('checkin'), ...L('health')].filter(r => r.sys != null && r.date <= date && U.diff(r.date, date) <= 7).map(r => r.date));
+
+// ---------- lab results ----------
+// 1 above the target, -1 below it, 0 inside, and null when there's no target to go by.
+export const labAt = (d, v) => d.hi != null && v > d.hi ? 1 : d.lo != null && v < d.lo ? -1 : d.lo == null && d.hi == null ? null : 0;
+export const labSay = at => at > 0 ? 'above target' : at < 0 ? 'below target' : at === 0 ? 'in target' : '';
+// One set of results in a line: up to three in full, or how many there are and which ones are outside.
+export function labLine(r) {
+  const got = S.set.labs.filter(d => r.vals?.[d.k] != null).map(d => ({ d, v: r.vals[d.k], at: labAt(d, r.vals[d.k]) })), out = got.filter(x => x.at);
+  if (got.length < 4) return got.map(({ d, v, at }) => `${d.l} ${v}${d.u ? ` ${d.u}` : ''}${at ? ` (${labSay(at)})` : ''}`).join(', ');
+  const some = at => { const l = out.filter(x => x.at === at).map(x => x.d.l); return l.length && `${l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]} ${labSay(at)}`; };
+  return `${got.length} results, ${!out.length ? 'nothing outside a target' : out.length > 3 ? `${out.length} outside target` : [some(1), some(-1)].filter(Boolean).join(', ')}`;
+}
+// What needs a look comes first, then the ones hormone care goes by, then the rest folded away. Short lists stay whole.
+const KEY_LABS = ['e2', 't', 'k'];
+export function labGroups(rows, def, row, h = 'Latest') {
+  const out = rows.filter(r => labAt(def(r).d, def(r).v)), key = rows.filter(r => !out.includes(r) && KEY_LABS.includes(def(r).d.k)), rest = rows.filter(r => !out.includes(r) && !key.includes(r));
+  if (rest.length < 4) return `<section class="sec">${h ? `<h2>${h}</h2>` : ''}${[...out, ...key, ...rest].map(row).join('')}</section>`;
+  const n = rest.filter(r => labAt(def(r).d, def(r).v) === 0).length, sec = (t, l, hint = '') => l.length ? `<section class="sec"><h2>${t}</h2>${l.map(row).join('')}${hint}</section>` : '';
+  after(() => { const e = $('#labrest'); if (e) e.ontoggle = () => { S.ui.labsOpen = e.open; }; });
+  return `${sec('Outside your target', out, '<p class="hint">A result outside its target isn\'t always a problem. Your provider can tell you what it means for you.</p>')}${sec('Key results', key)}
+    <details class="sec" id="labrest" ${S.ui.labsOpen ? 'open' : ''}><summary class="it"><span class="grow"><b>${out.length || key.length ? `${rest.length} more` : U.plural(rest.length, 'result')}</b><small>${n === rest.length ? 'All in target' : `${n ? `${n} in target, ` : ''}${rest.length - n} with no target set`}</small></span><span class="go">Show</span></summary>${rest.map(row).join('')}</details>`;
+}
+
 export const hasSpiro = () => S.set.meds.some(m => /spiro/i.test(m.name) && m.active !== false);
 
 // Dose history for a medicine, oldest first.
@@ -482,9 +513,12 @@ export const initSheet = onClose => $('#sheet').addEventListener('close', () => 
 export const closeSheet = () => $('#sheet').open && $('#sheet').close();
 
 export function top(title, back, right = '') {
-  const names = { more: 'More', photos: 'Photos', today: 'Today', milestones: 'Milestones' };
+  const names = { more: 'More', photos: 'Photos', today: 'Today', milestones: 'Milestones', appts: 'Appointments' };
   return `<header class="top ${back ? 'sub' : ''}"><div class="wrap"><div>${back ? `<a class="back" href="#${back}">‹ ${names[back] || 'Back'}</a>` : ''}<h1>${title}</h1></div>${right}</div></header>`;
 }
+
+// Under a title where there are photos: how to see them, or how to blur them again. CSS shows the one that fits.
+export const veilNote = () => S.set.blur === false ? '' : '<p class="hint ifveil">Your photos are blurred. Tap one to see them all.</p><button type="button" class="lnk unveil" data-a="veil">Blur photos again</button>';
 
 export async function shareOrDownload(files) {
   files = [].concat(files).filter(Boolean);

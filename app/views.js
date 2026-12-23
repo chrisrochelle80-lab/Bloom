@@ -2,7 +2,7 @@
 import * as U from './util.js';
 import {
   S, L, med, injMeds, pillMeds, vol, doseOn, regimens, nextDue, lastInj, suggestSite, siteName, siteLong, activeVial, vials, expired, longOpen, dosesLeft, pillDaysLeft, planOn, drafts, draftKey, cap, milestones, poseName, POSES, HAIR,
-  ICON, word, monthMarks, recapTitle, arrivals, arrived, unread, shotLately, backupDue, item, top, shown, wu, lu, standalone, suggests, fullDue, blobUrl, after, rerender, weekly, dueOn, nextDueDay
+  ICON, labLine, nextVisit, bpDays, BP_DAYS, word, monthMarks, recapTitle, arrivals, arrived, unread, shotLately, backupDue, item, top, veilNote, shown, wu, lu, standalone, suggests, fullDue, blobUrl, after, rerender, weekly, dueOn, nextDueDay
 } from './core.js';
 import { goalRows, goalsMet, amount } from './goals.js';
 import { labRows, hairRows, hairWords, lowNote } from './care.js';
@@ -99,10 +99,12 @@ export function vToday() {
   // coming up
   const up = [];
   for (const x of shots) if (x.dd > 0 && !(x.today && many)) up.push(item(`${many ? `${esc(x.m.name)} shot` : 'Shot'} ${x.dd === 1 ? 'tomorrow' : `on ${dayName(x.due)}`}`, [x.amount, x.site].filter(Boolean).map(esc).join(', '), { a: 'inj', data: `data-med="${x.m.id}"`, go: 'Log' }));
+  const visit = nextVisit(t), vd = visit && U.diff(t, visit.date);
   for (const a of L('appt').filter(a => a.date >= t && U.diff(t, a.date) <= 30).reverse().slice(0, 2)) {
-    const q = L('question').filter(x => !x.done).length;
-    up.push(item(esc(a.kind), `${U.diff(t, a.date) < 2 ? U.rel(a.date).replace(/^./, c => c.toUpperCase()) : U.fmt(a.date, { wd: 1 })}${a.time ? ' at ' + U.fmtTime(a.time) : ''}${q ? `, ${U.plural(q, 'question')} to ask` : ''}`, { href: '#appts', cls: 'chev' }));
+    const q = a === visit && L('question').filter(x => !x.done).length;
+    up.push(item(esc(a.kind), `${U.diff(t, a.date) < 2 ? U.rel(a.date).replace(/^./, c => c.toUpperCase()) : U.fmt(a.date, { wd: 1 })}${a.time ? ' at ' + U.fmtTime(a.time) : ''}${q ? `, ${U.plural(q, 'question')} to ask` : ''}`, { href: a === visit ? '#visit' : '#appts', cls: 'chev' }));
   }
+  if (visit && vd > 0 && vd <= 7 && suggests('bp')) { const got = bpDays(visit.date); if (got.size < BP_DAYS && !got.has(t)) up.push(item('Blood pressure', `For your visit ${vd === 1 ? 'tomorrow' : `on ${dayName(visit.date)}`}, ${got.size} of ${BP_DAYS} days so far`, { a: 'bp', go: 'Add' })); }
   for (const m of pills) if (weekly(m) && !dueOn(m, t) && !taken(m).length) up.push(item(`${esc(m.name)} ${U.diff(t, nextDueDay(m)) === 1 ? 'tomorrow' : `on ${dayName(nextDueDay(m))}`}`, esc(m.strength || ''), { a: 'pill', data: `data-med="${m.id}" data-slot="0"`, go: 'Took it today' }));
   up.push(...labRows(), ...(shown('papers') ? paperRows() : []), ...hairRows());
   const lw = L('weekly')[0], lp = L('photo').find(p => !HAIR.includes(p.pose));
@@ -168,7 +170,7 @@ function entry(r) {
     case 'injection': { const m = med(r.medId); h = `Shot${r.volMl ? `, ${r.volMl} mL` : ''}${r.site ? ` in ${siteName(r.site)}` : ''}`; p = [[`${r.doseMg ?? '?'} mg ${m?.name || ''}`, r.time && U.fmtTime(r.time), r.pain != null && `pain ${r.pain} of 5`, ...(r.reactions || []).map(x => x.toLowerCase())].filter(Boolean).join(', '), r.notes]; break; }
     case 'checkin': h = 'Check-in'; p = [s.scales.filter(x => r.scales?.[x.k] != null).slice(0, 5).map(x => `${x.l} ${r.scales[x.k]}`).join(', '), r.symptoms?.join(', '), r.note?.slice(0, 160) + (r.note?.length > 160 ? '…' : '')]; if (!r.note) p.pop(); break;
     case 'weekly': { h = 'Body check'; const ms = [['weight', 'Weight', wu()], ...s.measures.map(m => [m.k, m.l, lu()])].filter(([k]) => r.meas?.[k] != null), ch = Object.values(r.areas || {}).filter(a => a.lvl > 0).length; p = [ms.slice(0, 5).map(([k, l, u]) => `${l} ${U.r1(r.meas[k])} ${u}`).join(', '), ch && `${U.plural(ch, 'change')} noticed`, r.note?.slice(0, 140)]; break; }
-    case 'lab': h = 'Lab results'; p = [s.labs.filter(l => r.vals?.[l.k] != null).map(l => `${l.l} ${r.vals[l.k]} ${l.u}`).join(', '), r.note]; break;
+    case 'lab': h = 'Lab results'; p = [labLine(r), r.note?.length > 90 ? r.note.slice(0, 80).replace(/\s+\S*$/, '') + '…' : r.note]; break;
     case 'appt': h = r.kind; p = [[r.time && U.fmtTime(r.time), r.provider].filter(Boolean).join(', '), r.notes?.slice(0, 160)]; break;
     case 'first': h = r.title; p = [r.note]; break;
     case 'letter': h = 'Letter to yourself'; p = [unread(r) ? 'Ready to open' : arrived(r) ? r.text.slice(0, 160) + (r.text.length > 160 ? '…' : '') : `Sealed until ${U.fmt(arrivals(r)[0].date, { year: 1 })}`]; break;
@@ -230,6 +232,7 @@ export function vPhotos() {
   for (const p of ph) { if (!days.length || days.at(-1).date !== p.date) days.push({ date: p.date, ps: [] }); days.at(-1).ps.push(p); }
   return `${top('Photos', '', '<button class="btn sm" data-a="shoot">Take new</button>')}
     <div class="wrap">
+ ${all.length ? veilNote() : ''}
     ${all.length >= 2 ? `<a class="btn soft wide" href="#compare" style="margin-top:12px">Compare then and now</a>` : ''}
     ${all.length ? `<div class="scroll chips" style="margin-top:14px"><button class="chip ${pf === 'all' ? 'on' : ''}" aria-pressed="${pf === 'all'}" data-a="pf" data-f="all">All</button>${poses.map(p => `<button class="chip ${pf === p.k ? 'on' : ''}" aria-pressed="${pf === p.k}" data-a="pf" data-f="${p.k}">${p.l}</button>`).join('')}</div>` : `
       <p style="margin-top:12px">Changes are slow day to day and obvious month to month. Take the same few poses every week or two, then compare them side by side or with a slider.</p>
@@ -266,7 +269,7 @@ export function vCompare() {
     $$('[data-cmp]').forEach(s => s.onchange = () => { c[s.dataset.cmp] = s.value; rerender(); });
   });
   return `${top('Compare', 'photos')}
-    <div class="wrap stack" style="margin-top:10px">
+    <div class="wrap">${veilNote()}</div><div class="wrap stack" style="margin-top:10px">
       <div class="scroll chips">${poses.map(p => `<button class="chip ${p.k === c.pose ? 'on' : ''}" aria-pressed="${p.k === c.pose}" data-a="cpose" data-f="${p.k}">${p.l}</button>`).join('')}</div>
       <div class="grid2"><label class="f"><span>Before</span><select data-cmp="a">${opt(c.a)}</select></label><label class="f"><span>After</span><select data-cmp="b">${opt(c.b)}</select></label></div>
       <p class="sm mut" style="text-align:center">${U.plural(Math.abs(U.diff(A.date, B.date)), 'day')} apart</p>
@@ -328,15 +331,17 @@ function chance(x, a, b) {
 }
 // First and latest values in the range: averages of a few, or single values for labs and doses. dir is 1 for up,
 // -1 for down, 0 for no clear change and null for too early to tell. With a month of daily readings, the latest two
-// weeks are looked at on their own first, so a recent change isn't blurred by the weeks before it.
+// weeks are looked at on their own first, so a recent change isn't blurred by the weeks before it. Neither end
+// reaches further than four weeks unless that's fewer than three readings, so now means now for weekly weigh-ins too.
+const MONTH = 28 * 864e5;
 export function thenNow(x, x0, x1 = Infinity, most = Infinity) {
   const inside = q => q[0] >= x0 && q[0] <= x1, p = x.pts.filter(inside), n = p.length; if (n < 2) return null;
-  const k = x.err ? Math.max(1, Math.min(x.few || x.most, most, Math.floor(n / 2))) : 1, val = l => l.map(q => q[1]), A = val(p.slice(0, k)), a = U.avg(A);
-  let kb, b, clear;
-  for (kb of k > 14 ? [14, k] : [k]) { const B = val(p.slice(-kb)); b = U.avg(B); clear = Math.abs(b - a) > Math.max(x.near, x.err ? chance(x, A, B) : (x.rel || 0) * Math.abs(a)); if (clear) break; }
-  const two = x.two?.filter(inside), dia = two?.length >= 2 * k ? [U.avg(val(two.slice(0, k))), U.avg(val(two.slice(-kb)))] : null;
+  const k = x.err ? Math.max(1, Math.min(x.few || x.most, most, Math.floor(n / 2))) : 1, val = l => l.map(q => q[1]), some = !x.few && k > 3, first = p.slice(0, k).filter((q, i) => !some || i < 3 || q[0] - p[0][0] <= MONTH), A = val(first), a = U.avg(A);
+  let latest, b, clear;
+  for (const kb of k > 14 ? [14, k] : [k]) { latest = p.slice(-kb).filter((q, i) => !some || i >= kb - 3 || p[n - 1][0] - q[0] <= MONTH); const B = val(latest); b = U.avg(B); clear = Math.abs(b - a) > Math.max(x.near, x.err ? chance(x, A, B) : (x.rel || 0) * Math.abs(a)); if (clear) break; }
+  const two = x.two?.filter(inside) || [], early = val(two.filter(q => q[0] <= first.at(-1)[0])), late = val(two.filter(q => q[0] >= latest[0][0])), dia = early.length && late.length ? [U.avg(early), U.avg(late)] : null;
   const dir = x.err && n < x.need && !(x.few && clear) ? null : clear ? Math.sign(b - a) : 0;
-  return { a, b, k, kb, n, dir, ta: p[0][0], tb: p.at(-1)[0], text: i => show(x, i ? b : a) + (dia ? '/' + Math.round(dia[i]) : '') };
+  return { a, b, k: first.length, kb: latest.length, n, dir, ta: p[0][0], tb: p.at(-1)[0], text: i => show(x, i ? b : a) + (dia ? '/' + Math.round(dia[i]) : '') };
 }
 // The numbers at the end of a row. Two when there's a clear change (labs and doses always show both), otherwise one.
 export const rowText = (x, v) => v.dir || !x.err ? `<em>${v.text(0)} to</em> ${v.text(1)}` : v.dir === 0 ? `<em>about</em> ${v.text(1)}` : v.text(1);

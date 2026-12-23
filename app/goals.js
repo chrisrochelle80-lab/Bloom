@@ -3,7 +3,7 @@
 // what was missed.
 import * as U from './util.js';
 import { hooks, S, L, F, ICON, shown, item, top, lu, find, commit, put, sheet, toast, rerender, closeSheet } from './core.js';
-import { measuresAll, show } from './views.js';
+import { measuresAll, show, thenNow } from './views.js';
 import { deleter, firstForm } from './forms.js';
 const { $, $$, esc } = U;
 
@@ -25,13 +25,14 @@ export const goalMetrics = () => { const l = measuresAll(true).filter(canAim); r
 // Proportions need two decimals, everything else one.
 const near = (x, v) => x.ratio ? U.r2(v) : U.r1(v);
 export const amount = (x, v) => `${x.scale ? U.r1(v) : show(x, v)}${x.unit ? ' ' + x.unit : ''}`;
-// Everyday readings use the average of the latest seven; tape measurements use the latest one. A tape slips easily,
-// so a goal is reached once two body checks in a row say so. close means the latest one does and the one before didn't.
+// Everyday readings use the same average of the latest few as Trends, so both pages always show the same number, and
+// the latest three have to agree before a goal counts as reached. Tape measurements use the latest one. A tape slips
+// easily, so there it takes two body checks in a row. close means the number is there but that second look isn't yet.
 export function progress(g, list = goalMetrics(), to = Infinity) {
   const x = list.find(q => q.k === g.metric), pts = x?.pts.filter(p => p[0] <= to) || [], n = pts.length; if (!n) return { x };
-  const av = l => near(x, U.avg(l.map(p => p[1]))), cur = av(pts.slice(x.ends ? -1 : -7)), base = g.base ?? av(pts.slice(0, x.ends ? 1 : Math.min(7, Math.ceil(n / 2)))), aim = near(x, g.target);
+  const tn = !x.ends && thenNow(x, -Infinity, to), av = l => near(x, U.avg(l.map(p => p[1]))), cur = tn ? near(x, tn.b) : av(pts.slice(-1)), base = g.base ?? (tn ? near(x, tn.a) : av(pts.slice(0, 1))), aim = near(x, g.target);
   const last = pts.at(-1)[0], met = v => g.dir < 0 ? v <= aim : v >= aim, got = last >= U.ms(g.date) && met(cur), before = x.ends && pts.filter(p => p[0] < last).at(-1);
-  const there = got && (x.ends ? !!before && met(near(x, before[1])) : n >= 3), left = Math.abs(aim - cur);
+  const there = got && (x.ends ? !!before && met(near(x, before[1])) : n >= 3 && met(av(pts.slice(-3)))), left = Math.abs(aim - cur);
   return { x, cur, base, left, there, close: got && !there, pct: base === aim ? 0 : Math.max(0, Math.min(1, (cur - base) / (aim - base))) };
 }
 export const goalName = (g, x) => g.kind !== 'num' ? g.title : `${x?.l || g.title} ${g.dir < 0 ? 'down' : 'up'} to ${x ? (x.k === 'sleep' ? U.r1(g.target) : amount(x, g.target)) : U.r1(g.target)}`;

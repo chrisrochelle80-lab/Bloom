@@ -191,6 +191,25 @@ export async function tapMood(k, v) {
   }
   rerender();
 }
+// Blood pressure on its own, for the week before a visit. It goes into the day's check-in, one reading a day.
+export function bpForm() {
+  const t = U.today(), ci = L('checkin').find(x => x.date === t);
+  sheet('Blood pressure', `<p class="hint" style="margin-top:0">Sit quietly for five minutes first, with your back supported, feet flat and your arm resting at heart height. It's best without coffee, nicotine or exercise in the half hour before.</p>
+    <div class="grid2">${F.num('sys', 'Top number', ci?.sys, 'required inputmode="numeric" min="0"')}${F.num('dia', 'Bottom number', ci?.dia, 'required inputmode="numeric" min="0"')}</div>`, async fd => {
+    const sys = Math.round(U.num(fd.get('sys'))), dia = Math.round(U.num(fd.get('dia')));
+    if (!(sys > dia && sys >= 50 && sys <= 280 && dia >= 25 && dia <= 180)) { toast('Check those two numbers. The top one is the bigger one.', null, null, 3500); return false; }
+    const [r] = await commit(() => { const now = L('checkin').find(x => x.date === t); return { put: [{ ...(now || blank(t)), sys, dia }] }; });
+    for (const d of drafts()) if (d.type === 'checkin' && draftDate(d) === t) { clearDraft(d); keepDraft({ ...d, id: r.id, vals: [...d.vals.filter(x => !/^(sys|dia)$/.test(x[0])), ['sys', String(sys)], ['dia', String(dia)]] }); }
+    rerender(); toast('Reading saved'); bpNote(sys, dia);
+  });
+}
+// The American Heart Association's limit for a very high reading, and the usual one for a low one.
+export function bpNote(sys, dia) {
+  const high = sys > 180 || dia > 120, low = sys < 90 || dia < 60; if (!high && !low) return;
+  setTimeout(() => sheet(high ? "That's very high" : "That's on the low side", high
+    ? `<p>Sit quietly for a few minutes and take it again. If it's still that high, call your provider now.</p><p style="margin-top:12px"><b>Call 911</b> if you also have chest pain, back pain, trouble breathing, numbness or weakness, or trouble seeing or speaking.</p><a class="btn danger wide" style="margin-top:18px" href="tel:911">Call 911</a><a class="lnk out" href="#signs">When to get help</a>`
+    : `<p>That's normal for some people. If you feel dizzy, faint or unusually tired, sit or lie down, and call your provider today. Some medicines lower blood pressure.</p><a class="lnk out" href="#signs">When to get help</a>`, null), 60);
+}
 const draftDate = d => d.vals.find(x => x[0] === 'date')?.[1];
 export function checkinForm(rec) {
   const t = U.today(), s = S.set;
@@ -221,6 +240,7 @@ export function checkinForm(rec) {
     // Moving an entry onto a day that already has one replaces that day's entry.
     await commit({ put: [nr], del: other && rec.id && rec.id !== other.id ? [rec.id] : [] }); rerender();
     toast('Check-in saved');
+    if (date === t && nr.sys != null && nr.dia != null && (nr.sys !== rec.sys || nr.dia !== rec.dia)) bpNote(nr.sys, nr.dia);
   }, {
     big: true, tall: true, saveLabel: 'Save check-in', draft: { type: 'checkin', id: rec.id }, del: rec.id ? deleter(rec, 'Check-in') : null,
     right: `<label class="when"><input type="date" name="date" value="${rec.date}" max="${t}" required aria-label="Date"></label>`,

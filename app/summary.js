@@ -1,6 +1,6 @@
 // The summary for appointments: on screen, as text, and as a PDF.
 import * as U from './util.js';
-import { S, L, F, med, injMeds, pillMeds, vol, doseOn, nextChange, onSchedule, adherence, top, freqText, siteLong, LEVELS, wu, lu, sinceShot, rated, shareOrDownload } from './core.js';
+import { S, L, F, med, injMeds, pillMeds, vol, doseOn, nextChange, onSchedule, adherence, top, freqText, siteLong, LEVELS, wu, lu, sinceShot, rated, lastVisit, shareOrDownload } from './core.js';
 import { measuresAll, rolling } from './views.js';
 import { makePdf, wrap, width } from './pdf.js';
 import { roomy } from './charts.js';
@@ -8,7 +8,7 @@ const { esc } = U;
 
 // Periods the summary can cover. "start" also reaches back for the baseline taken before day 1.
 function sumPeriod(k) {
-  const t = U.today(), s = S.set.startDate, visit = L('appt').find(a => a.date < t)?.date;
+  const t = U.today(), s = S.set.startDate, visit = lastVisit(t)?.date;
   if (k === 'visit' && visit) return { from: visit };
   if (k === '30' || k === '90') return { from: U.add(t, 1 - +k) };
   return s > t ? { from: U.add(t, -90), before: true } : { from: s, base: true };
@@ -80,7 +80,7 @@ function buildSummary(k) {
   return secs;
 }
 export function vSummary() {
-  const t = U.today(), visit = L('appt').find(a => a.date < t);
+  const t = U.today(), visit = lastVisit(t);
   const opts = [['start', S.set.startDate > t ? 'Everything so far' : 'Since starting, with baseline'], ...(visit ? [['visit', `Since last visit (${U.fmt(visit.date)})`]] : []), ['30', 'Last 30 days'], ['90', 'Last 90 days']];
   const k = opts.some(o => o[0] === S.ui.sumFrom) ? S.ui.sumFrom : visit ? 'visit' : 'start';
   const secs = buildSummary(k);
@@ -88,7 +88,7 @@ export function vSummary() {
   S.ui.sumText = secs.map(x => `${x.h.toUpperCase()}\n${x.rows.map(([k, v]) => `- ${k}: ${v}`).join('\n')}`).join('\n\n');
   return `${top('Doctor summary', 'more')}
     <div class="wrap">
-      <div class="noprint stack" style="margin-top:12px">${F.sel('sumfrom', 'Covering', opts, k, 'data-sum')}
+      <div class="noprint stack" style="margin-top:12px"><a class="lnk out" href="#visit">Just the essentials, on one page</a>${F.sel('sumfrom', 'Covering', opts, k, 'data-sum')}
         <button class="btn wide" data-a="pdf">Share as a PDF</button><button class="btn soft wide" data-a="copysum" style="margin-top:10px">Copy as text</button></div>
       <div class="sum">${secs.map(x => `<h2>${esc(x.h)}</h2><table>${x.rows.map(([k, v]) => `<tr><th scope="row">${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>`).join('')}
       <p class="xs mut" style="margin-top:16px">Self-reported in Bloom on ${U.fmt(t, { year: 1 })}.</p></div>
@@ -102,7 +102,7 @@ function chartList(k) {
   const labs = all.filter(m => m.lab).map(cut).filter(m => m.pts.length > 2).sort((a, b) => b.pts.length - a.pts.length).slice(0, 2);
   return [...labs, ...['s:mood', 'weight', 'bp'].map(q => all.find(m => m.k === q)).filter(Boolean).map(cut).filter(m => m.pts.length > 5)].slice(0, 4);
 }
-export function summaryPdf({ secs, k } = S.ui.sum) {
+export function summaryPdf({ secs, k, brief, file = 'summary' } = S.ui.sum) {
   const s = S.set, metric = s.units === 'metric', [W, H] = metric ? [595, 842] : [612, 792], M = 50, IN = W - 2 * M, LAB = 158, INK = '#0f1311', MUT = '#55625b', GREEN = '#006747', LINE = '#d5ddd9';
   const info = Object.fromEntries(secs[0].rows), d = makePdf({ w: W, h: H, title: s.name ? `Summary for ${s.name}` : 'Health summary' });
   let y = 0;
@@ -120,7 +120,7 @@ export function summaryPdf({ secs, k } = S.ui.sum) {
   y += 14; d.text(M, y, `Covers ${info['Period covered'].replace(/^U/, 'u')}. Start date ${info['Start date'].replace(' (', ', ').replace(')', '')}.`, { color: MUT });
   // what a visit usually needs first: questions, medicines and labs
   const first = ['Questions', 'Current medications', 'Dose changes', 'Lab results'], rank = x => (first.indexOf(x.h) + 1) || 9, list = secs.slice(1).map((x, i) => [x, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
-  let charts = chartList(k);
+  let charts = brief ? [] : chartList(k);
   const drawCharts = () => {
     if (!charts.length) return;
     head('Over time', 140);
@@ -162,7 +162,7 @@ export function summaryPdf({ secs, k } = S.ui.sum) {
   }
   drawCharts();
   d.pages.forEach((_, i) => { d.on(i).text(M, H - 30, 'Self-reported. Not a medical record.', { size: 8, color: MUT }).text(W - M, H - 30, `Page ${i + 1} of ${d.pages.length}`, { size: 8, color: MUT, align: 'right' }); });
-  return new File([d.blob()], `summary-${U.today()}.pdf`, { type: 'application/pdf' });
+  return new File([d.blob()], `${file}-${U.today()}.pdf`, { type: 'application/pdf' });
 }
 const c0 = l => l.length === 1 && !l[0] ? 0 : l.length;
 export const sharePdf = () => shareOrDownload(summaryPdf());

@@ -1,7 +1,7 @@
 // Trends: a short list for each side of things, and a page of its own for every measurement.
 import * as U from './util.js';
 import { lineChart, spark, cycleChart, rangeWord, rangeBar } from './charts.js';
-import { S, L, injMeds, pillMeds, doseOn, onSchedule, adherence, siteName, LEVELS, shown, lu, rated, after } from './core.js';
+import { S, L, labAt, labSay, labGroups, injMeds, pillMeds, doseOn, onSchedule, adherence, siteName, LEVELS, shown, lu, rated, after } from './core.js';
 import { canAim, amount, progress, live } from './goals.js';
 import { measuresAll, thenNow, show, rolling, sentence, overFor } from './views.js';
 const { $, $$, esc } = U;
@@ -55,7 +55,7 @@ export function vTrends() {
   const { long, range, x0, x1 } = spanOf(Math.min(...firsts)), inR = r => U.ms(r.date) >= x0 && r.date <= t, early = starting(tab, all);
   const rows = mine.map(x => ({ x, v: thenNow(x, x0), n: x.pts.filter(q => q[0] >= x0).length })).filter(r => r.n || r.x.step);
   const row = ({ x, v, n }) => {
-    const l = x.pts.at(-1), low = x.two?.find(q => q[0] === l[0])?.[1], line = n > (x.smooth ? 4 : 1) || (x.step && x.pts.length > 1), [words, yes] = did(x, v, n, early), u = unitOf(x);
+    const l = x.pts.at(-1), low = x.two?.find(q => q[0] === l[0])?.[1], line = n > (x.smooth ? 4 : 1) || (x.step && x.pts.length > 1), [said, yes] = did(x, v, n, early), at = x.lab && labAt(x.lab, l[1]), words = at ? `${said}, ${labSay(at)}` : said, u = unitOf(x);
     return `<button class="tm ${line ? '' : 'solo'}" type="button" data-a="trend" data-f="${esc(x.k)}"><span><b>${esc(x.l)}</b>${words ? `<small class="${yes ? 'yes' : ''}">${words}</small>` : ''}</span>${line ? `<span class="sp" data-k="${esc(x.k)}"></span>` : ''}<span class="n">${v ? v.text(1) : show(x, l[1]) + (low ? `/${low}` : '')}${u ? `<small>${esc(u)}</small>` : ''}</span></button>`;
   };
   const list = (h, l, hint = '') => l.length ? `<section class="sec">${h ? `<h2>${h}</h2>` : ''}${l.map(row).join('')}${hint ? `<p class="hint">${hint}</p>` : ''}</section>` : '';
@@ -65,7 +65,7 @@ export function vTrends() {
     const beat = rows.map(r => [r.x, between(r.x, x0)]).find(q => q[1]?.clear);
     body = list('', rows, 'Out of 5, averaged over your latest check-ins.') + (beat ? `<section class="sec"><h2>Between shots</h2><p>${esc(beat[1].text)}</p><button type="button" class="lnk" data-a="trend" data-f="${esc(beat[0].k)}">See it day by day</button></section>` : '');
   }
-  if (tab === 'labs') body = list('', rows);
+  if (tab === 'labs' && rows.length) body = labGroups(rows, r => ({ d: r.x.lab, v: r.x.pts.at(-1)[1] }), row, '');
   if (tab === 'shape') body = list('Ratios', rows.filter(r => r.x.ratio), 'One measurement divided by the other. A lower number next to your hips, or a higher bust to waist, means more curve.') + list('Measurements', rows.filter(r => !r.x.ratio), rows.some(r => r.v) ? 'Numbers are averages of your latest body checks.' : '');
   if (tab === 'body') {
     const wks = wk.filter(inR).reverse().slice(-12), areas = s.areas.filter(a => wks.some(w => w.areas?.[a.k]?.lvl > 0)), cr = L('checkin').filter(inR), sc = {};

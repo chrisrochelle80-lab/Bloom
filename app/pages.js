@@ -1,15 +1,16 @@
 // Secondary screens: More, Medications, Labs, Appointments, Milestones, Summary, Reminders, Settings, Setup.
 import { DB } from './db.js';
 import * as U from './util.js';
-import { makePin } from './lock.js';
+import { makePin, hasFace, addFace } from './lock.js';
 import { tidy, fileIds, photosSaved, FEW } from './backup.js';
 import { DATA_VERSION } from './migrate.js';
 import { flower } from './views.js';
 import {
-  S, L, F, ICON, shown, item, cap, find, med, injMeds, pillMeds, vol, doseOn, nextChange, regimens, nextDue, dosesLeft, pillDaysLeft, vials, expired, longOpen, SUGGEST, suggests, onSchedule, adherence, reschedule, milestones, top, after, sheet, toast,
+  S, L, F, ICON, shown, item, cap, labAt, labSay, labLine, labGroups, nextVisit, find, med, injMeds, pillMeds, vol, doseOn, nextChange, regimens, nextDue, dosesLeft, pillDaysLeft, vials, expired, longOpen, SUGGEST, suggests, onSchedule, adherence, reschedule, milestones, top, after, sheet, toast,
   commit, saveSet, saveFailed, rerender, INJ_NAMES, FREQ, SLOTS, weekly, freqText, sinceShot, clearDraft, monthMarks, arrivals, arrived, unread
 } from './core.js';
 import { labsDue, labNext, hairNext } from './care.js';
+import { questionList } from './visit.js';
 import { lightWeek } from './regrow.js';
 import { changesStatus } from './changes.js';
 import { paperStatus, peopleStatus } from './papers.js';
@@ -123,16 +124,14 @@ export function vMeds() {
 export function vLabs() {
   const labs = L('lab'), defs = S.set.labs;
   const latest = defs.map(d => { const r = labs.find(x => x.vals?.[d.k] != null); return r ? { d, v: r.vals[d.k], date: r.date } : null; }).filter(Boolean);
-  const status = (d, v) => d.lo != null && v < d.lo ? ['below target', 'wr'] : d.hi != null && v > d.hi ? ['above target', 'wr'] : (d.lo != null || d.hi != null) ? ['in target', ''] : ['', ''];
   const target = d => d.lo != null && d.hi != null ? `, target ${d.lo} to ${d.hi}` : d.lo != null ? `, target ${d.lo} or more` : d.hi != null ? `, target up to ${d.hi}` : '';
   return `${top('Lab results', 'more', '<button class="btn sm" data-a="labadd">Add</button>')}
     <div class="wrap">
-    ${latest.length ? `<section class="sec"><h2>Latest</h2>
-      ${latest.map(({ d, v, date }) => { const [w, c] = status(d, v); return `<button class="it chev" data-a="trend" data-f="l:${esc(d.k)}"><span class="grow"><b>${esc(d.l)}</b><small>${U.fmt(date)}${target(d)}</small></span><span class="val"><b>${esc(v)}</b> <small>${esc(d.u)}</small>${w ? `<small class="${c}">${w}</small>` : ''}</span></button>`; }).join('')}</section>` : `<p style="margin-top:12px">When you get bloodwork back, add it here to see your levels over time. Ask your provider which numbers they're aiming for and add those as targets.</p>`}
+    ${latest.length ? labGroups(latest, x => x, ({ d, v, date }) => { const at = labAt(d, v), w = labSay(at); return `<button class="it chev" data-a="trend" data-f="l:${esc(d.k)}"><span class="grow"><b>${esc(d.l)}</b><small>${U.fmt(date)}${target(d)}</small></span><span class="val"><b>${esc(v)}</b> <small>${esc(d.u)}</small>${w ? `<small class="${at ? 'wr' : ''}">${w}</small>` : ''}</span></button>`; }) : `<p style="margin-top:12px">When you get bloodwork back, add it here to see your levels over time. Ask your provider which numbers they're aiming for and add those as targets.</p>`}
     <button class="lnk" style="margin-top:10px" data-a="labdefs">Edit tests and targets</button>
     ${importLink('Lab results Claude prepared for you')}
     ${labNext()}
-    ${labs.length ? `<section class="sec"><h2>By date</h2>${labs.map(r => item(U.fmt(r.date, { wd: 1, year: 1 }), [[r.date < S.set.startDate ? 'Before starting' : sinceShot(r.date) && cap(sinceShot(r.date).text), r.timing && esc(r.timing)].filter(Boolean).join(', '), defs.filter(d => r.vals?.[d.k] != null).map(d => `${esc(d.l)} ${esc(r.vals[d.k])}`).join(', ')].filter(Boolean).join('<br>'), { a: 'edit', data: `data-id="${r.id}"`, cls: 'chev' })).join('')}</section>` : ''}
+    ${labs.length ? `<section class="sec"><h2>By date</h2>${labs.map(r => item(U.fmt(r.date, { wd: 1, year: 1 }), [[r.date < S.set.startDate ? 'Before starting' : sinceShot(r.date) && cap(sinceShot(r.date).text), r.timing && esc(r.timing)].filter(Boolean).join(', '), esc(labLine(r))].filter(Boolean).join('<br>'), { a: 'edit', data: `data-id="${r.id}"`, cls: 'chev' })).join('')}</section>` : ''}
     </div>`;
 }
 export function labDefsForm() {
@@ -157,10 +156,9 @@ export function vAppts() {
   const appt = a => item(esc(a.kind), [`${U.fmt(a.date, { wd: 1 })}${a.time ? ' at ' + U.fmtTime(a.time) : ''}${a.provider ? ', ' + esc(a.provider) : ''}`, a.notes && esc(a.notes.slice(0, 200))].filter(Boolean).join('<br>'), { a: 'edit', data: `data-id="${a.id}"`, cls: 'chev' });
   return `${top('Appointments', 'more', '<button class="btn sm" data-a="apptadd">Add</button>')}
     <div class="wrap">
-    <section class="sec"><h2>Coming up</h2>${up.length ? up.map(appt).join('') : '<p class="empty">Nothing booked.</p>'}</section>
+    <section class="sec"><h2>Coming up</h2>${up.length ? up.map(appt).join('') : '<p class="empty">Nothing booked.</p>'}${nextVisit(t) ? '<a class="btn soft wide" style="margin-top:14px" href="#visit">Get ready for your visit</a>' : ''}</section>
     <section class="sec"><h2>Questions to ask</h2>
-      <form class="row" id="qadd" style="flex-wrap:nowrap;margin:4px 0 12px"><label class="f grow"><input name="q" placeholder="Add a question" aria-label="New question" autocomplete="off" enterkeyhint="done"></label><button class="btn">Add</button></form>
-      ${open.length ? open.map(q => `<div class="it"><button class="ckb" data-a="qdone" data-id="${q.id}" aria-label="Mark as asked: ${esc(q.text)}"><span class="ck">${ICON.tick}</span></button><button class="plain grow" data-a="edit" data-id="${q.id}">${esc(q.text)}<small>${U.fmt(q.date)}</small></button></div>`).join('') : '<p class="empty">Write questions down as they come up, then tick them off at your visit.</p>'}
+      ${questionList(open)}
       ${done.length ? `<details><summary class="lnk">Already asked (${done.length})</summary>${done.map(q => item(esc(q.text), esc(q.answer || 'No answer noted'), { a: 'edit', data: `data-id="${q.id}"`, cls: 'chev' })).join('')}</details>` : ''}
     </section>
     ${past.length ? `<section class="sec"><h2>Past visits</h2>${past.map(appt).join('')}</section>` : ''}
@@ -211,7 +209,8 @@ export function vSettings() {
       <label class="row" style="margin-top:10px"><input type="checkbox" class="cb" data-a="askbk" ${s.askBackup === false ? '' : 'checked'}> Remind me after each shot</label>
       <label class="it chev" style="margin-top:12px"><span class="grow"><b>Restore from a backup</b></span><input type="file" accept=".json,application/json" id="restore" class="vh"></label>
       ${importLink("Adds entries without touching what's here").replace(' style="margin-top:14px"', '')}</section>
-    <section class="sec"><h2>Privacy</h2>${item('Passcode', s.pin ? 'On. Bloom locks when you leave it for 30 seconds.' : 'Off', { a: 'pin', go: s.pin ? 'Change' : 'Turn on' })}${s.pin ? '<button class="lnk" data-a="pinoff">Turn off passcode</button>' : ''}</section>
+    <section class="sec"><h2>Privacy</h2>${item('Passcode', s.pin ? 'On. Bloom locks when you leave it for 30 seconds.' : `Off${hasFace() ? '. Set one and you can use Face ID too' : ''}`, { a: 'pin', go: s.pin ? 'Change' : 'Turn on' })}${s.pin && hasFace() ? item('Face ID', s.face ? 'On. Your passcode still works too.' : 'Open Bloom without typing your passcode', { a: s.face ? 'faceoff' : 'face', go: s.face ? 'Turn off' : 'Turn on' }) : ''}
+      <label class="it pickrow"><span class="grow"><b>Blur photos</b><small>Until you tap one, and again when you leave Bloom</small></span><input type="checkbox" class="cb" data-a="blur" ${s.blur === false ? '' : 'checked'}></label>${s.pin ? '<button class="lnk" data-a="pinoff">Turn off passcode</button>' : ''}</section>
     <section class="sec"><h2>What you track</h2>
       ${[['scales', 'Mood and mind scales'], ['symptoms', 'Symptoms'], ['areas', 'Body changes'], ['measures', 'Measurements']].map(([k, l]) => item(l, `${s[k].length} items`, { a: 'cust', data: `data-f="${k}"`, cls: 'chev' })).join('')}${item('Pages', s.hide?.length ? `${s.hide.length} hidden` : 'All of them show', { a: 'pages', cls: 'chev' })}${item('What Today suggests', s.quiet?.length ? `${s.quiet.length} turned off` : 'Everything', { a: 'suggest', cls: 'chev' })}</section>
     <section class="sec"><h2>You</h2>
@@ -288,8 +287,19 @@ export function pinForm() {
     if (!/^\d{4,6}$/.test(a)) { toast('Use 4 to 6 digits'); return false; }
     if (a !== b) { toast("Those don't match"); return false; }
     const pin = await makePin(a);
-    await saveSet(d => { d.pin = pin; delete d.pinTry; }); rerender(); toast('Passcode on');
+    await saveSet(d => { d.pin = pin; delete d.pinTry; }); rerender();
+    if (hasFace() && !S.set.face) toast('Passcode on', 'Add Face ID', faceForm, 9000); else toast('Passcode on');
   });
+}
+export function faceForm() {
+  sheet('Face ID', `<p>Your iPhone asks for your face when Bloom opens. Bloom only hears yes or no, and your passcode still works.</p>
+    <p class="hint" style="margin-top:14px">Your iPhone does this with a passkey, so you'll see one called Bloom in your Passwords app.</p>
+    <p class="hint" style="margin-top:10px">If Face ID doesn't recognize you, your iPhone may offer its own passcode instead. Anyone who knows that could open Bloom too.</p>`, async () => {
+    try { await addFace(); } catch (e) {
+      console.warn(e); toast(e?.name === 'NotAllowedError' ? "Face ID wasn't turned on" : "Your iPhone couldn't save the passkey. Check that iCloud Keychain is on, then try again.", null, null, 5000); return false;
+    }
+    rerender(); toast('Face ID on');
+  }, { saveLabel: 'Turn on Face ID' });
 }
 
 // ---------- first-run setup ----------

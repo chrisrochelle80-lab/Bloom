@@ -440,3 +440,10 @@ code { font-size: 0.875rem; background: var(--soft); padding: 1px 5px; border-ra
 .tiles .ic { background: none; width: 30px; height: 30px; } .tiles .ic.cyc { background: var(--pet); } .tiles.big { grid-template-columns: 1fr 1fr; } .big button { min-height: 84px; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 6px; padding: 11px 13px; } .big b { font-size: 1.0625rem; font-weight: 700; } .big .ic { width: 38px; height: 38px; background: var(--bg); }
 .tset { margin-top: 22px; } .tset h3 { margin-bottom: 9px; }
 .ic { position: relative; } .ic .dot { position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; box-shadow: 0 0 0 2.5px var(--bg); }
+
+/* photos that stay blurred until one is tapped */
+.veil :is(#view, #sheet) img { filter: blur(18px); clip-path: inset(0 round 10px); -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.veil :is(#view, #sheet) :is(.cmp, .side, .pair) img, .veil #sheet img.full { filter: blur(42px); }
+.veil .unveil, :root:not(.veil) .ifveil { display: none; } .ifveil { margin: 6px 0 0; }
+.pickrow { cursor: pointer; }
+#labrest { margin-top: 10px; }

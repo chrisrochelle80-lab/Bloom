@@ -4,7 +4,7 @@ A private, offline-first health journal for iPhone. It tracks medications and do
 
 All data stays on the device (in the browser's own storage). A content security policy in `index.html` only lets the page load its own files, so it has no way to send entries anywhere. Use Settings → Create backup regularly. Most backups hold just your entries, so they stay small. Photos and voice recordings go in about once a month, or whenever you choose. Backups can be protected with a password (AES-GCM, key from PBKDF2).
 
-The passcode keeps other people out of the app. It doesn't encrypt what's stored, which relies on the iPhone's own passcode.
+The passcode keeps other people out of the app. It doesn't encrypt what's stored, which relies on the iPhone's own passcode. Face ID can open it too: the phone makes a passkey, checks the face itself, and the app only learns yes or no. Photos stay blurred until one is tapped.
 
 ## Install on iPhone
 1. Open the hosted URL in Safari.
@@ -12,7 +12,7 @@ The passcode keeps other people out of the app. It doesn't encrypt what's stored
 3. Always open Bloom from the Home Screen icon. Data saved in a Safari tab is kept separately.
 
 ## Files
-`app/app.js` starts everything and routes taps. `core.js` holds shared state, saving and the entry forms' base. `views.js` has the main screens, `trends.js` Trends and the page for each measurement, `forms.js` the forms, `pages.js` the screens under More, `summary.js` and `pdf.js` the appointment summary, `backup.js` backup and restore, `track.js` choosing what to track, `remind.js` Calendar reminders, `away.js` filling in days after a break, `shot.js` shot day steps and the picture of spots, `month.js` the Journal as a month, `goals.js` goals, `voice.js` voice recordings, `pitch.js` the pitch reading, `resonance.js` the resonance reading, `sound.js` opening recorded sound and mending one-sided recordings, `papers.js` paperwork and people, `changes.js` what changes when, `care.js` warning signs, low stretches, labs due, hair removal and sizes, `regrow.js` hair regrowth, `recap.js` the monthly recap, `camera.js` the photo guide, `lock.js` the passcode. Every change goes through `commit()` in `core.js`, which writes to storage first and only then updates the screen.
+`app/app.js` starts everything and routes taps. `core.js` holds shared state, saving and the entry forms' base. `views.js` has the main screens, `trends.js` Trends and the page for each measurement, `visit.js` the page to read before a visit, `forms.js` the forms, `pages.js` the screens under More, `summary.js` and `pdf.js` the appointment summary, `backup.js` backup and restore, `track.js` choosing what to track, `remind.js` Calendar reminders, `away.js` filling in days after a break, `shot.js` shot day steps and the picture of spots, `month.js` the Journal as a month, `goals.js` goals, `voice.js` voice recordings, `pitch.js` the pitch reading, `resonance.js` the resonance reading, `sound.js` opening recorded sound and mending one-sided recordings, `papers.js` paperwork and people, `changes.js` what changes when, `care.js` warning signs, low stretches, labs due, hair removal and sizes, `regrow.js` hair regrowth, `recap.js` the monthly recap, `camera.js` the photo guide, `lock.js` the passcode. Every change goes through `commit()` in `core.js`, which writes to storage first and only then updates the screen.
 
 ## Hosting
 Static files only, with no build step. Any HTTPS static host works.
