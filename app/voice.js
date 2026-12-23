@@ -4,6 +4,7 @@ import { DB } from './db.js';
 import * as U from './util.js';
 import { S, L, F, item, top, after, commit, find, shown, suggests, sheet, toast, rerender, blobUrl, shareOrDownload } from './core.js';
 import { pitchOf } from './pitch.js';
+import { decode, bothSides } from './sound.js';
 const { $, $$, esc } = U;
 
 // What to say, word for word, so two recordings differ only in the voice. About 45 seconds: counting for a steady
@@ -29,12 +30,18 @@ function paint() {
     b.style.setProperty('--p', me && len ? Math.min(1, player.currentTime / len).toFixed(3) : 0);
   }
 }
+// What to play for a saved recording: the file itself, or a mended copy if its sound is on one side only.
+async function soundUrl(id) {
+  const side = !S.urls.has(id) && find(id)?.side, b = side && await DB.get('blobs', id), w = b && await bothSides(b.buf, side).catch(console.warn);
+  if (w && !S.urls.has(id)) S.urls.set(id, URL.createObjectURL(w));
+  return blobUrl(id);
+}
 export function stopVoice() { queue = []; on = ''; player.pause(); player.removeAttribute('src'); player.load(); paint(); }
 export async function playVoice(id, then) {
   if (on === id && !then) { stopVoice(); return; }
   queue = then ? [then] : []; on = id; len = L('voice').find(r => r.id === id)?.dur || own.get(id)?.dur || 0; paint();
   // iPhone only allows sound right after a tap, so the page loads what it can play ahead of time.
-  const u = own.get(id)?.url || S.urls.get(id) || await blobUrl(id).catch(() => null);
+  const u = own.get(id)?.url || S.urls.get(id) || await soundUrl(id).catch(() => null);
   if (on !== id) return;
   if (!u) { stopVoice(); toast("That recording couldn't be opened"); return; }
   player.src = u;
@@ -48,9 +55,9 @@ const play = (id, label) => `<button type="button" class="pl" data-a="vplay" dat
 const said = r => `recording from ${U.fmt(r.date, { long: 1, year: 1 })}`;
 
 // ---------- pitch ----------
-// Recordings made before Bloom measured pitch, or whose measuring was cut short, are caught up here.
+// Recordings made before Bloom measured pitch or checked both sides, or whose measuring was cut short, are caught up here.
 let busy = false; const gaveUp = new Set();
-const waiting = r => r.hz == null && !gaveUp.has(r.id);
+const waiting = r => (r.hz == null || r.side == null) && !gaveUp.has(r.id);
 async function catchUp() {
   if (busy) return; busy = true;
   let n = 0;
@@ -58,6 +65,7 @@ async function catchUp() {
     try {
       const b = await DB.get('blobs', r.id), p = b && await pitchOf(b.buf);
       if (p) await commit(() => { const now = find(r.id); return now && { put: [{ ...now, ...p }] }; }); else gaveUp.add(r.id);
+      if (p?.side) S.urls.delete(r.id); // so the mended one is made
     } catch (e) { console.warn(e); gaveUp.add(r.id); }
     n++;
   }
@@ -84,8 +92,8 @@ export function vVoice() {
   const a = has(c.a) ? c.a : old.find(r => r.id !== c.b)?.id, b = has(c.b) && c.b !== a ? c.b : all.find(r => r.id !== a)?.id, two = { a, b };
   after(async () => {
     $$('[data-vc]').forEach(s => { s.onchange = () => { stopVoice(); c[s.dataset.vc] = s.value; rerender(); }; }); paint();
+    for (const id of new Set([a, b, ...all.slice(0, 12).map(r => r.id)])) if (id) await soundUrl(id).catch(console.warn);
     if (all.some(waiting)) catchUp();
-    for (const id of new Set([a, b, ...all.slice(0, 12).map(r => r.id)])) if (id) await blobUrl(id).catch(console.warn);
   });
   const pick = (k, l) => { const r = all.find(x => x.id === two[k]); return `<div class="vs"><label class="f"><span>${l}</span><select data-vc="${k}">${old.map(x => `<option value="${x.id}" ${x.id === two[k] ? 'selected' : ''}>${U.fmt(x.date)}, ${U.dayLabel(S.set.startDate, x.date).toLowerCase()}</option>`).join('')}</select></label>${play(r.id, `${l.toLowerCase()}, ${said(r)}`)}</div>`; };
   return `${top('Voice', 'more', all.length ? '<button class="btn sm" data-a="voiceadd">Record</button>' : '')}<div class="wrap">
@@ -114,8 +122,8 @@ const measure = url => new Promise(res => {
 // True only if it could be read and there's nothing on it. iPhone has been known to hand over silence.
 async function silent(buf) {
   try {
-    const x = new (self.OfflineAudioContext || self.webkitOfflineAudioContext)(1, 1, 44100), d = (await x.decodeAudioData(buf.slice(0))).getChannelData(0);
-    for (let i = 0; i < d.length; i += 7) if (Math.abs(d[i]) > .004) return false;
+    const a = await decode(buf);
+    for (let c = 0; c < a.numberOfChannels; c++) { const d = a.getChannelData(c); for (let i = 0; i < d.length; i += 7) if (Math.abs(d[i]) > .004) return false; }
     return true;
   } catch { return false; }
 }
@@ -125,7 +133,7 @@ export function voiceForm(rec, kept) {
   let got = kept || null, mic = null, tape = null, tick = 0, over = false, asked = false; // got: { buf, mime, dur, url }
   const id = 'new';
   if (got) own.set(id, got);
-  sheet('Record your voice', `<p>Read all three parts out loud in your everyday voice, with the phone about a foot away. The words stay the same every time.</p>
+  sheet('Record your voice', `<p>Take out any headphones, hold the phone about a foot away, and read all three parts out loud in your everyday voice. The words stay the same every time.</p>
     <ol class="passage">${SCRIPT.map(([h, t]) => `<li><small>${esc(h)}</small>${esc(t)}</li>`).join('')}</ol>
     <div id="vrec" class="rec" ${canRecord() ? '' : 'hidden'}><button type="button" id="vgo" aria-label="Start recording"><i></i></button><b id="vtime" aria-hidden="true">0:00</b><small id="vstat" role="status">Tap to record</small></div>
     <div id="vgot" class="it" hidden>${play(id, 'your new recording')}<span class="grow"><b>Your recording</b><small id="vlen"></small></span><button type="button" class="lnk" id="vagain">Start over</button></div>
@@ -152,7 +160,10 @@ export function voiceForm(rec, kept) {
         const secs = dur ?? await measure(url);
         if (over || secs == null) { URL.revokeObjectURL(url); return false; }
         const mine = got = { buf, mime, dur: secs, url, file }; own.set(id, got); show(); see($('#vgot', f), 120);
-        mine.wait = pitchOf(buf).then(p => { mine.tone = p; if (got === mine && !over) tell(); }, console.warn);
+        mine.wait = pitchOf(buf).then(async p => {
+          mine.tone = p; if (got === mine && !over) tell();
+          const w = p.side && await bothSides(buf, p.side); if (w) mine.url = URL.createObjectURL(w);
+        }).catch(console.warn);
         return true;
       };
       // Only the form moves. scrollIntoView would move the whole sheet as well.
@@ -218,8 +229,8 @@ function voiceView(r) {
       toast('Recording deleted', 'Undo', async () => { await commit({ put: [r], putBlobs: b ? [b] : [] }); rerender(); });
     },
     init: (f, d) => {
-      const shut = () => { if (d.open && d.contains(f)) return; d.removeEventListener('close', shut); if (on) stopVoice(); }; d.addEventListener('close', shut); blobUrl(r.id).catch(console.warn);
-      $('#vsave', f).onclick = async () => { const b = await DB.get('blobs', r.id); if (!b) { toast("That recording couldn't be opened"); return; } await shareOrDownload(new File([b.buf], `bloom-voice-${r.date}.${EXT[b.mime] || 'm4a'}`, { type: b.mime })); };
+      const shut = () => { if (d.open && d.contains(f)) return; d.removeEventListener('close', shut); if (on) stopVoice(); }; d.addEventListener('close', shut); soundUrl(r.id).catch(console.warn);
+      $('#vsave', f).onclick = async () => { const b = await DB.get('blobs', r.id); if (!b) { toast("That recording couldn't be opened"); return; } const w = find(r.id)?.side && await bothSides(b.buf, find(r.id).side).catch(console.warn), mime = w ? w.type : b.mime; await shareOrDownload(new File([w || b.buf], `bloom-voice-${r.date}.${EXT[mime] || 'm4a'}`, { type: mime })); };
     }
   });
 }
