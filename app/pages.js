@@ -209,7 +209,7 @@ export function vSettings() {
       <label class="row" style="margin-top:10px"><input type="checkbox" class="cb" data-a="askbk" ${s.askBackup === false ? '' : 'checked'}> Remind me after each shot</label>
       <label class="it chev" style="margin-top:12px"><span class="grow"><b>Restore from a backup</b></span><input type="file" accept=".json,application/json" id="restore" class="vh"></label>
       ${importLink("Adds entries without touching what's here").replace(' style="margin-top:14px"', '')}</section>
-    <section class="sec"><h2>Privacy</h2>${item('Passcode', s.pin ? 'On. Bloom locks when you leave it for 30 seconds.' : `Off${hasFace() ? '. Set one and you can use Face ID too' : ''}`, { a: 'pin', go: s.pin ? 'Change' : 'Turn on' })}${s.pin && hasFace() ? item('Face ID', s.face ? s.faceBy ? `On, kept in ${s.faceBy}. A tap may be enough to open Bloom unless that app has its own lock on.` : s.faceBy == null ? 'On. Turn it off and on once, so Bloom can check which app keeps the passkey.' : 'On. Your passcode still works too.' : 'Open Bloom without typing your passcode', { a: s.face ? 'faceoff' : 'face', go: s.face ? 'Turn off' : 'Turn on' }) : ''}
+    <section class="sec"><h2>Privacy</h2>${item('Passcode', s.pin ? 'On. Bloom locks when you leave it for 30 seconds.' : `Off${hasFace() ? '. Set one and you can use Face ID too' : ''}`, { a: 'pin', go: s.pin ? 'Change' : 'Turn on' })}${s.pin && hasFace() ? item('Face ID', s.face ? s.faceBy ? `On, kept in ${s.faceBy}. Keep that app's lock on too, or a tap could open Bloom.` : s.faceBy == null ? 'On. Turn it off and on once, so Bloom can check which app keeps the passkey.' : 'On. Your passcode still works too.' : 'Open Bloom without typing your passcode', { a: s.face ? 'faceoff' : 'face', go: s.face ? 'Turn off' : 'Turn on' }) : ''}
       <label class="it pickrow"><span class="grow"><b>Blur photos</b><small>Until you tap one, and again when you leave Bloom</small></span><input type="checkbox" class="cb" data-a="blur" ${s.blur === false ? '' : 'checked'}></label>${s.pin ? '<button class="lnk" data-a="pinoff">Turn off passcode</button>' : ''}</section>
     <section class="sec"><h2>What you track</h2>
       ${[['scales', 'Mood and mind scales'], ['symptoms', 'Symptoms'], ['areas', 'Body changes'], ['measures', 'Measurements']].map(([k, l]) => item(l, `${s[k].length} items`, { a: 'cust', data: `data-f="${k}"`, cls: 'chev' })).join('')}${item('Pages', s.hide?.length ? `${s.hide.length} hidden` : 'All of them show', { a: 'pages', cls: 'chev' })}${item('What Today suggests', s.quiet?.length ? `${s.quiet.length} turned off` : 'Everything', { a: 'suggest', cls: 'chev' })}</section>
@@ -293,8 +293,8 @@ export function pinForm() {
 }
 export function faceForm() {
   sheet('Face ID', `<p>Your iPhone asks for your face when Bloom opens. Bloom only hears yes or no, and your passcode still works.</p>
-    <p style="margin-top:14px">If your iPhone asks where to save it, choose <b>Passwords</b>, the one made by Apple. Some other password apps open Bloom after a tap, without checking your face.</p>
-    <p class="hint" style="margin-top:14px">Your iPhone does this with a passkey, so you'll see one called Bloom in your Passwords app.</p>
+    <p style="margin-top:14px">Any password app works. Apple's checks your face for you. In others, such as Proton Pass, turn on the app's own lock too.</p>
+    <p class="hint" style="margin-top:14px">Your iPhone does this with a passkey, so you'll see one called Bloom in your password app. Keep it there.</p>
     <p class="hint" style="margin-top:10px">If Face ID doesn't recognize you, your iPhone may offer its own passcode instead. Anyone who knows that could open Bloom too.</p>`, async () => {
     const k = await newFace(); if (!k) return false;
     if (k.by) { elsewhere(k); return; }
@@ -303,21 +303,23 @@ export function faceForm() {
 }
 async function newFace() {
   try { return await addFace(); } catch (e) {
-    console.warn(e); toast(e?.name === 'NotAllowedError' ? "Face ID wasn't turned on" : "Your iPhone couldn't save the passkey. Check that iCloud Keychain is on, then try again.", null, null, 5000);
+    console.warn(e); toast(e?.name === 'NotAllowedError' ? "Face ID wasn't turned on" : "Your iPhone couldn't save the passkey. Check that a password app is on in iPhone Settings, General, AutoFill & Passwords.", null, null, 5000);
   }
 }
-// The passkey went to another password app, so a face may never be checked. Nothing is turned on until you've chosen.
+// The passkey went to another password app, which may answer after a tap. Say how to have it check your face, and turn
+// nothing on until you've chosen. Keeping it is the main choice: some people have no other password app on their iPhone.
 function elsewhere(k) {
   const by = esc(k.by), named = k.by !== 'another password app';
-  sheet(`Saved in ${k.by}`, `<p>${named ? by : 'That app'} may open Bloom after just a tap, without checking your face. Someone holding your unlocked phone could get in.</p>
-    <p style="margin-top:14px">To have your face checked, try again and choose <b>Passwords</b>, the one made by Apple, when your iPhone asks where to save it.</p>
-    <p class="hint" style="margin-top:14px">Not on the list? Open iPhone Settings, General, AutoFill &amp; Passwords, and turn on Passwords. You can delete the passkey called Bloom from ${named ? by : 'the other app'}.</p>
-    <button type="button" class="lnk" id="keepit" style="margin-top:10px">Keep it in ${named ? by : 'that app'}</button>`, async () => {
-    const n = await newFace(); if (!n) return false;
+  sheet(`Saved in ${k.by}`, `<p>That works. To have your face checked, turn on the lock in ${named ? by : 'that app'} too. Without it, someone holding your unlocked phone could open Bloom with a tap.</p>
+    <p style="margin-top:14px">${k.by === 'Proton Pass' ? 'In Proton Pass, open your profile. Under Security, set <b>Unlock with</b> to Face ID, then set <b>Automatic lock</b> to lock right away.' : 'Look for a lock or Face ID setting in that app, and have it lock right away.'}</p>
+    <button type="button" class="lnk" id="apple" style="margin-top:10px">Use Apple's Passwords app instead</button>`, async () => {
+    await useFace(k); rerender(); toast('Face ID on');
+  }, { saveLabel: named ? `Keep it in ${by}` : 'Keep it there', init: f => { $('#apple', f).onclick = async e => {
+    const b = e.currentTarget; b.disabled = true; const n = await newFace(); b.disabled = false; if (!n) return;
     forgetFace(k.id);
-    if (n.by) { elsewhere(n); return; }
-    await useFace(n); rerender(); toast('Face ID on');
-  }, { saveLabel: 'Try again', init: f => { $('#keepit', f).onclick = async () => { await useFace(k); closeSheet(); rerender(); toast('Face ID on'); }; } });
+    if (n.by) { elsewhere(n); toast(`It went to ${n.by} again. To use Passwords, turn it on in iPhone Settings, General, AutoFill & Passwords.`, null, null, 8000); return; }
+    await useFace(n); closeSheet(); rerender(); toast('Face ID on');
+  }; } });
 }
 
 // ---------- first-run setup ----------

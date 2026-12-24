@@ -9,6 +9,9 @@ import { createRequire } from 'node:module';
 export const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 export const ROOT = new URL('..', import.meta.url).pathname;
+// The app counts the small hours as the day before, and tests compare against today. Near midnight, run them in a time
+// zone where it's the middle of the day, so they give the same answer at any hour. The browser takes the same zone.
+{ const h = new Date().getHours(); if (h < 6 || h > 21) { const o = new Date().getUTCHours() - 12; process.env.TZ = `Etc/GMT${o < 0 ? '-' : '+'}${Math.abs(o)}`; } }
 const TYPE = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/json', '.woff2': 'font/woff2' };
 export function serve(root) {
   const st = { root, fail: null };
