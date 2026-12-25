@@ -22,6 +22,10 @@ export function lightToday(tick) {
   const r = shown('regrow') && on(), t = U.today(), got = doneOn(t); if (!r || (!got && !dueOn(r, t))) return null;
   return [!!got, item(NAME, [r.mins && `${r.mins} minutes`, lightWeek()].filter(Boolean).join(', '), { a: 'light', tick: !!got, cls: got && tick === 'light' ? 'just' : '' })];
 }
+// For a day that has passed: whether it was one of your days, and whether it's done. Null when it isn't something you do.
+export function lightOn(d) {
+  const r = shown('regrow') && on(), got = doneOn(d); return r || got ? { name: NAME, mins: got?.mins ?? r?.mins, on: !!got, set: !!r && dueOn(r, d) && d >= (L('light').at(-1)?.date || U.today()) } : null;
+}
 const hairPhotos = () => L('photo').filter(p => HAIR.includes(p.pose));
 export function regrowRows() {
   const r = shown('regrow') && on(), t = U.today(); if (!r) return [];

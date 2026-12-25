@@ -53,6 +53,20 @@ export function flower(n, done, big, small, fresh) {
     ${big === '' ? '<circle r="40"/>' : `<circle r="46"/><text y="${small ? 5 : 13}" ${String(big).length > 3 ? 'style="font-size:22px"' : ''}>${big}</text><text y="25">${small}</text>`}</svg>`;
 }
 
+// Mood saves with one tap, for today or for a day that has passed.
+const moodScale = () => S.set.scales.find(x => x.k === 'mood') || S.set.scales[0];
+export function moodRow(d, tick) {
+  const mx = moodScale(); if (!mx) return null;
+  const ci = L('checkin').find(r => r.date === d), v = ci?.scales?.[mx.k], past = d !== U.today();
+  return [past ? v != null : !!ci, `<div class="q5" role="group" aria-label="${esc(mx.l)} ${past ? 'that day' : 'today'}"><div><b>${esc(mx.l)}</b><small>${v ? esc(word(mx, v)) : 'Tap to rate'}</small></div><div class="dots">${[1, 2, 3, 4, 5].map(i =>
+    `<button type="button" data-a="mood" data-k="${esc(mx.k)}" data-v="${i}" ${past ? `data-d="${d}"` : ''} aria-pressed="${v === i}" aria-label="${i}, ${esc(word(mx, i))}" ${v === i && tick === 'mood' ? 'class="just"' : ''}><i style="--s:${15 + i * 3.4}px"></i></button>`).join('')}</div></div>`];
+}
+// The rest of a day's check-in in a few words, or nothing.
+export function saidOn(d) {
+  const ci = L('checkin').find(r => r.date === d), mx = moodScale();
+  return ci && [S.set.scales.filter(x => x !== mx && ci.scales?.[x.k] != null).slice(0, 3).map(x => `${x.l} ${ci.scales[x.k]}`).join(', '), ci.symptoms?.length && ci.symptoms.slice(0, 2).join(', '), ci.win && `“${ci.win}”`, ci.note && 'a note'].filter(Boolean).slice(0, 2).join(', ');
+}
+
 export function vToday() {
   const s = S.set, t = U.today(), n = U.diff(s.startDate, t), dayName = d => Math.abs(U.diff(t, d)) < 7 ? U.pd(d).toLocaleDateString(undefined, { weekday: 'long' }) : U.fmt(d, { year: Math.abs(U.diff(t, d)) < 300 ? 0 : 1 });
   const shots = injMeds().map(m => {
@@ -74,10 +88,9 @@ export function vToday() {
     ${next ? `<button class="flower" data-a="inj" data-med="${next.m.id}" aria-label="Log a shot. ${esc(lines[0] || '')}">${fl}</button>` : `<div class="flower">${fl}</div>`}</div></header>`;
 
   // today's checklist. Mood comes first and saves with one tap; the rest of the check-in is optional.
-  const list = [], ci = L('checkin').find(r => r.date === t), mx = s.scales.find(x => x.k === 'mood') || s.scales[0], mv = ci?.scales?.[mx?.k], tick = S.ui.ticked;
+  const list = [], tick = S.ui.ticked, mx = moodScale(), mood = moodRow(t, tick);
   S.ui.ticked = null;
-  if (mx) list.push([!!ci, `<div class="q5" role="group" aria-label="${esc(mx.l)} today"><div><b>${esc(mx.l)}</b><small>${mv ? esc(word(mx, mv)) : 'Tap to rate'}</small></div><div class="dots">${[1, 2, 3, 4, 5].map(i =>
-    `<button type="button" data-a="mood" data-k="${esc(mx.k)}" data-v="${i}" aria-pressed="${mv === i}" aria-label="${i}, ${esc(word(mx, i))}" ${mv === i && tick === 'mood' ? 'class="just"' : ''}><i style="--s:${15 + i * 3.4}px"></i></button>`).join('')}</div></div>`]);
+  if (mood) list.push(mood);
   for (const x of shots) {
     const name = many ? `${esc(x.m.name)} shot` : 'Shot';
     if (x.today) list.push([true, item(name, `${x.last.volMl ? `${x.last.volMl} mL, ` : ''}${esc(siteName(x.last.site))}`, { a: 'edit', data: `data-id="${x.last.id}"`, tick: true, pressed: false })]);
@@ -92,7 +105,7 @@ export function vToday() {
     m.slots.forEach((sl, i) => { const on = got.some(r => r.slot === i); list.push([on, item(esc(m.name), [esc(m.strength || ''), m.slots.length > 1 && esc(sl.toLowerCase())].filter(Boolean).join(', '), { a: 'pill', data: `data-med="${m.id}" data-slot="${i}"`, tick: on, cls: on && tick === m.id + i ? 'just' : '' })]); });
   }
   const light = lightToday(tick); if (light) list.push(light);
-  const said = ci && [s.scales.filter(x => x !== mx && ci.scales?.[x.k] != null).slice(0, 3).map(x => `${x.l} ${ci.scales[x.k]}`).join(', '), ci.symptoms?.length && ci.symptoms.slice(0, 2).join(', '), ci.win && `“${ci.win}”`, ci.note && 'a note'].filter(Boolean).slice(0, 2).join(', ');
+  const said = saidOn(t);
   const more = said ? item('More about today', esc(said), { a: 'checkin', go: 'Edit' }) : item(mx ? 'More about today' : 'Check-in', mx ? 'Energy, sleep, symptoms or a good moment' : 'How are you today?', { a: 'checkin', go: 'Add' });
   const done = list.filter(x => x[0]).length;
 
@@ -144,13 +157,14 @@ export function vToday() {
     if (back.length) break;
   }
   const yd = U.add(t, -1), missed = pills.reduce((k, m) => k + Math.max(0, planOn(m, yd) - L('pill').filter(r => r.date === yd && r.medId === m.id).length), 0);
+  const older = n > 0 || pills.some(m => planOn(m, yd)) || S.recs.some(r => r.date < t && ['pill', 'checkin', 'injection'].includes(r.type));
   const prn = pills.filter(m => !m.slots.length).map(m => { const g = taken(m); return item(esc(m.name), [esc(m.strength || ''), g.length ? `taken at ${g.map(r => U.fmtTime(r.time)).join(' and ')}` : ''].filter(Boolean).join(', '), { a: 'prn', data: `data-med="${m.id}"`, go: 'Log' }); });
   const al = alerts().map(a => a.a || a.href ? item(esc(a.h), esc(a.p), { ...a, pre: '<span class="dot y"></span>', cls: a.href ? 'chev' : '' }) : `<div class="it"><span class="dot y"></span><span class="grow"><b>${esc(a.h)}</b><small>${esc(a.p)}</small></span></div>`);
   const group = (h, right, rows) => rows.length ? `<section class="sec" style="margin-top:18px"><div class="gh"><h2>${h}</h2>${right}</div>${rows.join('')}</section>` : '';
   const away = awayCard();
   return `${hero}<div class="wrap">${lowNote()}${away}
     ${U.lateNight() ? `<div style="margin-top:18px">${item(`Still ${weekday(t)}`, `Until 4 am, what you log counts for ${weekday(t)}`, { a: 'startday', go: `Start ${weekday(U.calendarDay())}`, cls: 'first' })}</div>` : ''}
-    ${group('Today', `<span>${done === list.length ? 'All done' : `${done} of ${list.length} done`}</span>`, [...list.map(x => x[1]), spotRow(), more, dueNow ? '<a class="lnk in" href="#shot">Supplies and steps for your shot</a>' : '', missed && !away ? `<button class="it lnk first" data-a="pillday">Yesterday: ${U.plural(missed, 'pill')} not ticked</button>` : ''])}
+    ${group('Today', `<span>${done === list.length ? 'All done' : `${done} of ${list.length} done`}</span>`, [...list.map(x => x[1]), spotRow(), more, dueNow ? '<a class="lnk in" href="#shot">Supplies and steps for your shot</a>' : '', older ? `<button type="button" class="it lnk first" data-a="day" data-d="${yd}">${missed && !away ? `Yesterday: ${U.plural(missed, 'pill')} not ticked` : 'Check off an earlier day'}</button>` : ''])}
     ${group('Ready for you', '', news)}
     ${group('Goals', '<a class="lnk" href="#goals">See all</a>', goalRows(tick))}
     ${group('Worth a look', '', al)}

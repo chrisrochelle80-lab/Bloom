@@ -64,6 +64,11 @@ export function goalRows(tick) {
     return item(esc(g.title), g.reached ? 'Done today' : planned(g), { a: 'gdone', data: `data-id="${g.id}"`, tick: !!g.reached, cls: g.reached && tick === g.id ? 'just' : '' });
   }).filter(Boolean);
 }
+// The same habits on a day that has passed, from the week each one was added.
+export function habitRows(d, tick) {
+  if (!shown('goals')) return [];
+  return L('goal').filter(g => g.kind === 'habit' && (g.ticks?.includes(d) || (!g.paused && monday(g.date) <= d))).reverse().map(g => { const on = !!g.ticks?.includes(d), wk = monday(d); return item(esc(g.title), `${times(g, wk, U.add(wk, 6))} of ${g.per} that week`, { a: 'gtick', data: `data-id="${g.id}" data-d="${d}"`, tick: on, cls: on && tick === g.id ? 'just' : '' }); });
+}
 export function goalsMet() {
   const gs = L('goal').filter(g => g.kind === 'num' && live(g)); if (!gs.length || !shown('goals')) return [];
   const list = goalMetrics();

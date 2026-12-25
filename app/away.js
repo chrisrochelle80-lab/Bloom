@@ -1,8 +1,8 @@
 // Coming back after a few days with nothing logged. One card asks if you took everything as usual, so the pills and
 // shots from those days can be filled in with a tap or two, or left blank.
 import * as U from './util.js';
-import { S, L, F, injMeds, activeVial, vol, doseOn, planOn, nextDue, daysLogged, commit, saveSet, sheet, toast, rerender, closeSheet } from './core.js';
-import { injChange, pillDay } from './forms.js';
+import { S, L, F, hooks, injMeds, activeVial, vol, doseOn, planOn, nextDue, daysLogged, commit, saveSet, sheet, toast, rerender, closeSheet } from './core.js';
+import { injChange } from './forms.js';
 const { $, $$, esc } = U;
 
 const LOOK = 7, MOST = 120; // how recently the blank days must have ended, and how far back they can go
@@ -10,7 +10,7 @@ const and = l => l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` :
 const day = d => U.fmt(d, { wd: 1 });
 
 // Shots that were due between two dates and have nothing logged near them.
-function shotsDue(m, from, to) {
+export function shotsDue(m, from, to) {
   const logged = L('injection').filter(r => r.medId === m.id), out = [];
   let last = logged.find(r => r.date < from)?.date, due = last ? U.add(last, doseOn(m, last).interval) : logged.length ? '' : nextDue(m);
   while (due && due <= to) {
@@ -81,7 +81,7 @@ export function awayForm() {
   sheet('Fill in those days', `<p>${day(g.from)} to ${day(g.to)}. Untick what you didn't take.</p>
     ${g.pills.map((p, i) => box('p' + i, esc(p.m.name), `${U.plural(p.n, 'dose')}`)).join('')}
     ${g.shots.map((x, i) => `<div class="area">${box('s' + i, esc(name(x).replace(/^s/, 'S')), `Due ${day(x.date)}`)}${F.date('d' + i, 'The day you took it', x.date, `max="${U.today()}"`)}</div>`).join('')}
-    ${g.pills.length ? '<button type="button" class="lnk" id="byday">Go through pills day by day</button>' : ''}`, async fd => {
+    ${g.pills.length || g.shots.length ? '<button type="button" class="lnk" id="byday">Go through them day by day</button>' : ''}`, async fd => {
     await fill(g.to, g.pills.filter((_, i) => fd.get('p' + i)), g.shots.map((x, i) => ({ m: x.m, date: fd.get('d' + i) || x.date, on: fd.get('s' + i) })).filter(x => x.on));
-  }, { saveLabel: 'Fill in', init: f => { const b = $('#byday', f); if (b) b.onclick = () => { closeSheet(); pillDay(g.from); }; } });
+  }, { saveLabel: 'Fill in', init: f => { const b = $('#byday', f); if (b) b.onclick = () => { closeSheet(); hooks.day(g.from); }; } });
 }

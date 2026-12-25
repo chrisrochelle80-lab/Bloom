@@ -45,13 +45,14 @@ export function injChange(put, del, moves) {
   };
 }
 
-export function injForm(rec, medId) {
+// Give a day to log a shot on one that has passed.
+export function injForm(rec, medId, on) {
   const isNew = !rec;
   const meds = injMeds();
   const m = med(rec?.medId || medId) || meds[0];
   if (!m) { toast('Add your injection medication first'); location.hash = '#meds'; return; }
-  const suggest = suggestSite(m), late = isNew && U.lateNight(); // past midnight, it's down as the night before
-  rec = rec ? { ...rec } : { type: 'injection', date: today(), time: late ? '23:59' : U.nowTime(), medId: m.id, doseMg: doseOn(m).dose, site: suggest, vialId: activeVial(m)?.id || '', pain: null, reactions: [], notes: '' };
+  const suggest = suggestSite(m), past = isNew && on && on < today(), late = isNew && !past && U.lateNight(); // past midnight, it's down as the night before
+  rec = rec ? { ...rec } : { type: 'injection', date: past ? on : today(), time: past ? '' : late ? '23:59' : U.nowTime(), medId: m.id, doseMg: doseOn(m, past ? on : undefined).dose, site: suggest, vialId: activeVial(m)?.id || '', pain: null, reactions: [], notes: '' };
   const vs = L('vial').filter(v => v.medId === m.id && (!v.done || v.id === rec.vialId));
   const sites = [...new Set([...(m.sites?.length ? m.sites : ALL_SITES), rec.site].filter(Boolean))];
   const used = {}, mlNow = vol(m, rec.doseMg, find(rec.vialId)), date = F.date('date', 'Date', rec.date, `required max="${U.calendarDay()}"`), time = F.time('time', 'Time', rec.time);
@@ -61,7 +62,7 @@ export function injForm(rec, medId) {
     <div class="shotup"><div class="note draw"><small>Draw</small><b id="fbig"></b><span id="fsum"></span></div>
     <p class="note warn sm" id="fwarn" role="status" hidden></p>
     ${late ? `<p class="hint">It's past midnight, so this goes down as last night. Change the date if you'd rather.</p>` : ''}
-    <details id="fmore" ${isNew && mlNow != null && !late ? '' : 'open'}><summary class="it"><span class="grow"><b>Dose, vial and time</b><small>If anything is different this time</small></span><span class="go">Change</span></summary><div class="stack">
+    <details id="fmore" ${isNew && mlNow != null && !late && !past ? '' : 'open'}><summary class="it"><span class="grow"><b>Dose, vial and time</b><small>If anything is different this time</small></span><span class="go">Change</span></summary><div class="stack">
       <div class="grid2">${date}${time}</div>
       <div class="grid2">${F.num('dose', 'Dose (mg)', rec.doseMg, 'required min="0" id="fdose"')}<label class="f"><span>Draw</span><input id="fvol" readonly tabindex="-1" value=""></label></div>
       <p class="hint" id="fcalc" aria-live="polite"></p>
@@ -115,7 +116,7 @@ export function injForm(rec, medId) {
       };
       f.dose.addEventListener('input', upd); f.date.addEventListener('change', () => { if (late) f.time.value = f.date.value === today() ? '23:59' : U.nowTime(); upd(); }); f.time.addEventListener('change', upd); f.vial?.addEventListener('change', upd); upd();
       // Another medication has its own dose, sites and vials, so start the form again for it.
-      f.med?.addEventListener('change', () => { if (isNew) injForm(null, f.med.value); else upd(); });
+      f.med?.addEventListener('change', () => { if (isNew) injForm(null, f.med.value, on); else upd(); });
       return () => { spot(); upd(); };
     }
   });
@@ -135,29 +136,16 @@ export async function togglePill(medId, slot, t = today()) {
   });
   rerender();
 }
-// Ticking pills for a day that has passed.
-export function pillDay(date = U.add(today(), -1)) {
-  const rows = d => S.set.meds.filter(m => m.kind === 'pill' && planOn(m, d)).flatMap(m => m.slots.map((sl, i) => item(esc(m.name), [esc(m.strength || ''), m.slots.length > 1 && esc(sl.toLowerCase())].filter(Boolean).join(', '),
-    { data: `data-p="${m.id}" data-slot="${i}"`, tick: S.recs.some(r => r.type === 'pill' && r.date === d && r.medId === m.id && r.slot === i) }))).join('') || '<p class="empty">No pills were due that day.</p>';
-  sheet('Pills on a past day', `${F.date('date', 'Day', date, `required max="${today()}"`)}<div id="pd">${rows(date)}</div>`, null, {
-    init: f => {
-      const draw = () => { $('#pd', f).innerHTML = rows(f.date.value || date); };
-      f.date.addEventListener('change', draw);
-      f.addEventListener('click', async e => { const b = e.target.closest('[data-p]'); if (!b) return; try { await togglePill(b.dataset.p, +b.dataset.slot, f.date.value); draw(); } catch (err) { console.error(err); toast('Not saved. Please try again.'); } });
-    }
-  });
-}
-export async function prnPill(medId) {
-  const t = today();
+export async function prnPill(medId, t = today()) {
   const [r] = await commit(() => {
     const m = med(medId), used = m.stock == null ? null : Math.min(m.stock, m.perDose || 1);
     return {
-      put: [{ type: 'pill', date: t, time: U.nowTime(), medId, slot: 100 + S.recs.filter(r => r.type === 'pill' && r.date === t && r.medId === medId).length, used }],
+      put: [{ type: 'pill', date: t, time: t === today() ? U.nowTime() : '', medId, slot: 100 + S.recs.filter(r => r.type === 'pill' && r.date === t && r.medId === medId).length, used }],
       set: d => { const x = d.meds.find(y => y.id === medId); if (x.stock != null) x.stock = U.r2(x.stock - used); }
     };
   });
   rerender();
-  toast(`${med(medId).name} logged at ${U.fmtTime(r.time)}`, 'Undo', async () => {
+  toast(`${med(medId).name} logged ${r.time ? `at ${U.fmtTime(r.time)}` : `for ${U.fmt(t, { wd: 1 })}`}`, 'Undo', async () => {
     await commit({ del: [r.id], set: d => { const x = d.meds.find(y => y.id === medId); if (x?.stock != null) x.stock = U.r2(x.stock + (r.used ?? 1)); } });
     rerender();
   });
@@ -175,17 +163,17 @@ export function startFix() {
 export const blank = date => ({ type: 'checkin', date, scales: {}, symptoms: [], weight: null, sys: null, dia: null, win: '', note: '' });
 // One tap on Today saves at once. Tapping the chosen one again clears it, unless it's the second half of a double tap.
 let lastTap = {};
-export async function tapMood(k, v) {
-  const t = today(), again = lastTap.k === k && lastTap.v === v && Date.now() - lastTap.at < 700;
+export async function tapMood(k, v, t = today()) {
+  const again = lastTap.k === k && lastTap.v === v && lastTap.t === t && Date.now() - lastTap.at < 700;
   if (again) return;
-  lastTap = { k, v, at: Date.now() };
+  lastTap = { k, v, t, at: Date.now() };
   const [r] = await commit(() => {
     const ci = L('checkin').find(x => x.date === t), nr = { ...(ci || blank(t)), scales: { ...ci?.scales } };
     if (nr.scales[k] === v) delete nr.scales[k]; else nr.scales[k] = v;
     const rest = Object.keys(nr.scales).length || nr.symptoms?.length || nr.weight != null || nr.sys != null || nr.dia != null || nr.win || nr.note;
     return rest ? { put: [nr] } : { del: ci ? [ci.id] : [] };
   });
-  // A check-in that's half typed for today has to agree with the tap.
+  // A check-in that's half typed for the same day has to agree with the tap.
   for (const d of drafts()) if (d.type === 'checkin' && draftDate(d) === t) {
     clearDraft(d); keepDraft({ ...d, id: r?.id, vals: [...d.vals.filter(x => x[0] !== 's_' + k), ...(r?.scales[k] ? [['s_' + k, String(r.scales[k])]] : [])] });
   }

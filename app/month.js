@@ -34,5 +34,5 @@ export function monthView() {
     <div class="cal" style="--lead:${lead + 1}">${cells.join('')}</div>
     ${key.length ? `<p class="mkey xs mut">${key.map(([, i, l]) => `<span>${i}${l}</span>`).join('')}</p>` : ''}
     ${ym !== now ? '<button type="button" class="lnk" data-a="jmon" data-m="">Back to this month</button>' : ''}</section>
-    <div id="jday">${!sel ? '<p class="hint" style="margin-top:14px">Tap a day to see it here.</p>' : `${dayHtml(sel, rs, '<p class="empty">Nothing logged.</p>')}${ask ? `<div class="lnks">${rs.some(r => r.type === 'checkin') ? '' : `<button type="button" class="lnk" data-a="checkday" data-d="${sel}">Add a check-in</button>`}<button type="button" class="lnk" data-a="pillon" data-d="${sel}">Pills that day</button></div>` : ''}`}</div>`;
+    <div id="jday">${!sel ? '<p class="hint" style="margin-top:14px">Tap a day to see it here.</p>' : `${dayHtml(sel, rs, '<p class="empty">Nothing logged.</p>')}${ask ? `<div class="lnks">${rs.some(r => r.type === 'checkin') ? '' : `<button type="button" class="lnk" data-a="checkday" data-d="${sel}">Add a check-in</button>`}<button type="button" class="lnk" data-a="day" data-d="${sel}">Check things off</button></div>` : ''}`}</div>`;
 }

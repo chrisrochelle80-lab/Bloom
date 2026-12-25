@@ -83,7 +83,7 @@ export function vTrends() {
     head = ir.length ? [`${U.plural(ir.length, 'shot')} logged`, n ? `${ok === n ? 'Every one' : `${ok} of ${n}`} on schedule ${overFor(range)}.` : 'Each one you log adds to this.'] : ['Your doses', 'Shots and pills show here once you log them.'];
     body = list('', rows)
       + (sites.length ? `<section class="sec"><h2>Where your shots went</h2><div class="bars">${sites.map(([k, v]) => bar(siteName(k).replace(/^./, c => c.toUpperCase()), v / sites[0][1] * 100, v)).join('')}</div></section>` : '')
-      + (adh.length ? `<section class="sec"><h2>Pills taken</h2><p class="hint" style="margin:0 0 8px">Last 30 days, or since you started each one.${away ? ` ${U.plural(away, 'day')} with nothing logged ${away === 1 ? 'is' : 'are'} left out.` : ''}</p><div class="bars">${adh.map(([m, a]) => bar(m.name, a.pct, a.pct + '%')).join('')}</div><button class="lnk" data-a="pillday">Tick pills for a past day</button></section>` : '');
+      + (adh.length ? `<section class="sec"><h2>Pills taken</h2><p class="hint" style="margin:0 0 8px">Last 30 days, or since you started each one.${away ? ` ${U.plural(away, 'day')} with nothing logged ${away === 1 ? 'is' : 'are'} left out.` : ''}</p><div class="bars">${adh.map(([m, a]) => bar(m.name, a.pct, a.pct + '%')).join('')}</div><button class="lnk" data-a="day">Tick pills for an earlier day</button></section>` : '');
   }
   after(() => $$('.tm .sp').forEach(e => { const m = all.find(q => q.k === e.dataset.k), l = cut(m, x0, x1); spark(e, m.smooth ? rolling(l) : l, { x0, x1, step: m.step, span: m.span, ...(m.scale ? { min: 1, max: 5 } : {}) }); }));
   return `<header class="say"><div class="wrap"><h1>${esc(head[0])}</h1><p>${kept(head[1])}</p></div></header>

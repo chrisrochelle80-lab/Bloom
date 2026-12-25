@@ -513,7 +513,7 @@ export const initSheet = onClose => $('#sheet').addEventListener('close', () => 
 export const closeSheet = () => $('#sheet').open && $('#sheet').close();
 
 export function top(title, back, right = '') {
-  const names = { more: 'More', photos: 'Photos', today: 'Today', milestones: 'Milestones', appts: 'Appointments' };
+  const names = { more: 'More', photos: 'Photos', today: 'Today', journal: 'Journal', trends: 'Trends', milestones: 'Milestones', appts: 'Appointments' };
   return `<header class="top ${back ? 'sub' : ''}"><div class="wrap"><div>${back ? `<a class="back" href="#${back}">‹ ${names[back] || 'Back'}</a>` : ''}<h1>${title}</h1></div>${right}</div></header>`;
 }
 

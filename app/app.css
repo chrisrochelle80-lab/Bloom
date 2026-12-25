@@ -447,3 +447,9 @@ code { font-size: 0.875rem; background: var(--soft); padding: 1px 5px; border-ra
 .veil .unveil, :root:not(.veil) .ifveil { display: none; } .ifveil { margin: 6px 0 0; }
 .pickrow { cursor: pointer; }
 #labrest { margin-top: 10px; }
+
+/* Earlier days: a week to pick from, with a dot where something wasn't ticked */
+/* Room at the end, so a message at the bottom never covers the last row */
+.clear { height: 84px; } .past { margin-top: 6px; } .past small { font-size: min(0.8125rem, 3.7vw); } .past button { gap: 3px; min-height: 72px; align-content: start; color: var(--ink); } .past b { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-size: 1.0625rem; font-variant-numeric: tabular-nums; }
+.past [aria-pressed=true] b { background: var(--act); color: var(--onact); } .past [aria-pressed=true] small { color: var(--ink); font-weight: 700; }
+.past i, .undone i { width: 7px; height: 7px; border-radius: 50%; } .past .left, .undone i { background: var(--amber); } .undone { display: flex; align-items: center; gap: 7px; margin-top: 4px; }

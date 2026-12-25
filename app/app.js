@@ -1,13 +1,14 @@
 // Boot, router, new-day refresh, updates and click actions.
 import { DB } from './db.js';
 import * as U from './util.js';
-import { S, DEF, HAIR, find, med, hooks, afterQ, toast, saveSet, saveFailed, commit, put, startMoves, drafts, draftKey, sheet, initSheet, closeSheet, shareOrDownload } from './core.js';
+import { S, L, DEF, HAIR, find, med, hooks, afterQ, toast, saveSet, saveFailed, commit, put, startMoves, drafts, draftKey, sheet, initSheet, closeSheet, shareOrDownload } from './core.js';
 import { vToday, vJournal, journalList, vPhotos, vCompare } from './views.js';
 import { vTrends, vTrend, tabOf } from './trends.js';
 import { vMore, vMeds, vLabs, vAppts, vMilestones, vSettings, vSetup, labDefsForm, eraseForm, pinForm, faceForm, importForm, vHealth, healthPaste, runShortcut, pagesForm, suggestForm } from './pages.js';
-import { injForm, checkinForm, weeklyForm, labForm, bpForm, apptForm, questionForm, firstForm, letterForm, letterView, tapMood, medForm, refillForm, vialForm, supplyForm, shootForm, photoView, blank, quickAdd, togglePill, prnPill, pillDay, startFix, reopen, FORMS } from './forms.js';
+import { injForm, checkinForm, weeklyForm, labForm, bpForm, apptForm, questionForm, firstForm, letterForm, letterView, tapMood, medForm, refillForm, vialForm, supplyForm, shootForm, photoView, blank, quickAdd, togglePill, prnPill, startFix, reopen, FORMS } from './forms.js';
 import { vSummary, sharePdf } from './summary.js';
 import { vVisit, visitPdf } from './visit.js';
+import { vDay } from './day.js';
 import { vRecap } from './recap.js';
 import { vGoals, goalNew, goalForm, goalIdea, goalView, tickHabit, finish } from './goals.js';
 import { vSigns, lowOk, vHair, vSizes, labEveryForm, labBook, hairForm, sizeForm } from './care.js';
@@ -24,8 +25,8 @@ import { initLock, lock, whenUnlocked, dropFace, veil } from './lock.js';
 import { migrate } from './migrate.js';
 const { $, $$ } = U;
 
-const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, trend: vTrend, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, visit: vVisit, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth, recap: vRecap, goals: vGoals, signs: vSigns, shot: vShot, changes: vChanges, voice: vVoice, hair: vHair, regrow: vRegrow, sizes: vSizes, papers: vPapers, people: vPeople };
-const PARENT = { compare: 'photos', trend: 'trends', meds: 'more', labs: 'more', appts: 'more', visit: 'more', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more', recap: 'more', goals: 'more', signs: 'more', shot: 'more', changes: 'more', voice: 'more', hair: 'more', regrow: 'more', sizes: 'more', papers: 'more', people: 'more' };
+const VIEWS = { today: vToday, journal: vJournal, photos: vPhotos, compare: vCompare, trends: vTrends, trend: vTrend, more: vMore, meds: vMeds, labs: vLabs, appts: vAppts, visit: vVisit, day: vDay, milestones: vMilestones, summary: vSummary, reminders: vReminders, settings: vSettings, setup: vSetup, health: vHealth, recap: vRecap, goals: vGoals, signs: vSigns, shot: vShot, changes: vChanges, voice: vVoice, hair: vHair, regrow: vRegrow, sizes: vSizes, papers: vPapers, people: vPeople };
+const PARENT = { compare: 'photos', trend: 'trends', meds: 'more', labs: 'more', appts: 'more', visit: 'more', day: 'today', milestones: 'more', summary: 'more', reminders: 'more', settings: 'more', health: 'more', recap: 'more', goals: 'more', signs: 'more', shot: 'more', changes: 'more', voice: 'more', hair: 'more', regrow: 'more', sizes: 'more', papers: 'more', people: 'more' };
 const view = $('#view');
 
 const theDay = () => U.today() + (U.lateNight() ? ' late' : '');
@@ -55,7 +56,7 @@ function render() {
 }
 hooks.render = render;
 hooks.reopen = reopen;
-addEventListener('hashchange', () => { if (!S.set) return; tapped = ''; S.ui.jq = ''; S.ui.plim = 0; closeSheet(); const back = shownPage === 'trend' && location.hash === `#${S.ui.tr.from || 'trends'}`; render(); scrollTo(0, back ? S.ui.tr.y || 0 : 0); if (!back || !goTo(mark($$('[data-a=trend]', view).find(e => e.dataset.f === S.ui.tr.sel)))) toTop(); });
+addEventListener('hashchange', () => { if (!S.set) return; tapped = ''; S.ui.jq = ''; S.ui.plim = 0; closeSheet(); const back = shownPage === 'trend' && location.hash === `#${S.ui.tr.from || 'trends'}`; const list = shownPage === 'day' && location.hash === `#${S.ui.dayFrom?.page}` && S.ui.dayFrom; render(); scrollTo(0, back ? S.ui.tr.y || 0 : list ? list.y : 0); if (list) return; if (!back || !goTo(mark($$('[data-a=trend]', view).find(e => e.dataset.f === S.ui.tr.sel)))) toTop(); });
 // Charts are drawn to fit, so redraw them when the width changes. Never redraw a page being typed in.
 let rt, wide = innerWidth;
 addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (innerWidth !== wide) { wide = innerWidth; if ($('#view .chart')) render(); } }, 200); });
@@ -77,19 +78,28 @@ function openTrend(k) {
   location.hash = '#trend';
 }
 hooks.trend = openTrend;
+// A day's checklist: Today for today, and Earlier days for the rest. Going back returns to where it was opened from.
+function openDay(d) {
+  if (d === U.today()) { location.hash = '#today'; return; }
+  S.ui.day = d;
+  if (shownPage === 'day') { render(); return; }
+  S.ui.dayFrom = { page: ['journal', 'trends'].includes(shownPage) ? shownPage : 'today', y: scrollY };
+  location.hash = '#day';
+}
+hooks.day = openDay;
 const ACT = {
   add: quickAdd,
-  inj: d => injForm(null, d.med),
-  pill: d => { S.ui.ticked = d.med + d.slot; return togglePill(d.med, +d.slot); },
-  prn: d => prnPill(d.med),
-  pillday: () => pillDay(),
+  inj: d => injForm(null, d.med, d.d),
+  pill: d => { S.ui.ticked = d.med + d.slot; return togglePill(d.med, +d.slot, d.d); },
+  prn: d => prnPill(d.med, d.d),
+  day: d => openDay(d.d),
   back: d => { const p = find(d.id); S.ui.cmp = { pose: p.pose, a: p.id }; location.hash = '#compare'; },
   pmore: () => { S.ui.plim = (S.ui.plim || 24) + 24; render(); },
   jclear: () => { S.ui.jq = ''; render(); $('#jq')?.focus(); },
   startfix: startFix,
   startday: () => { U.startDay(); render(); },
   draft: d => { const x = drafts().find(y => draftKey(y) === d.k); if (x) reopen(x); },
-  mood: d => { S.ui.ticked = 'mood'; return tapMood(d.k, +d.v); },
+  mood: d => { S.ui.ticked = 'mood'; return tapMood(d.k, +d.v, d.d); },
   checkin: () => checkinForm(),
   letternew: () => letterForm(),
   letter: d => letterView(find(d.id)),
@@ -100,7 +110,7 @@ const ACT = {
   goalfor: d => goalForm(null, 'num', { metric: d.f, ...(d.v ? { target: +d.v } : {}) }),
   gidea: d => goalIdea(+d.i, +d.j),
   goal: d => goalView(find(d.id)),
-  gtick: d => { S.ui.ticked = d.id; return tickHabit(d.id); },
+  gtick: d => { S.ui.ticked = d.id; return tickHabit(d.id, d.d); },
   gdone: d => { S.ui.ticked = d.id; return finish(d.id); },
   askbk: (d, el) => saveSet(x => { x.askBackup = el.checked; }),
   weekly: () => weeklyForm(),
@@ -111,7 +121,7 @@ const ACT = {
   jview: async d => { await saveSet(x => { if (d.f === 'month') x.jv = 'month'; else delete x.jv; }); render(); },
   jday: d => { S.ui.jd = d.d; render(); const s = $('#jday'), over = s && s.getBoundingClientRect().top + 150 - (innerHeight - 90); if (over > 0) scrollBy({ top: over, behavior: 'smooth' }); },
   jmon: d => { S.ui.jm = d.m || ''; S.ui.jd = undefined; render(); },
-  checkday: d => checkinForm(blank(d.d)), pillon: d => pillDay(d.d),
+  checkday: d => checkinForm(L('checkin').find(r => r.date === d.d) || blank(d.d)),
   shotnote: shotNote, step: (d, el) => stepTick(d.i, el.checked), spotok: d => spotOk(d.id), spotbad: d => spotForm(find(d.id)),
   jf: d => { S.ui.jf = d.f; S.ui.jlim = 60; render(); },
   jmore: () => { S.ui.jlim = (S.ui.jlim || 60) + 60; render(); },
@@ -140,7 +150,7 @@ const ACT = {
   voicegoal: () => goalForm(null, 'habit', { title: 'Voice practice, ten minutes', per: 4 }),
   hairadd: d => hairForm(null, d.w ? d.w.split('|') : null),
   light: () => { S.ui.ticked = 'light'; return tickLight(); },
-  lightday: d => tickLight(d.d),
+  lightday: d => { if (shownPage === 'day') S.ui.ticked = 'light'; return tickLight(d.d); },
   lightadd: () => lightForm(),
   lightset: () => lightSetForm(),
   hairshoot: () => shootForm(HAIR),
