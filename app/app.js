@@ -19,7 +19,7 @@ import { vPapers, vPeople, paperSteps, paperForm, paperDone, personForm, told } 
 import { custForm } from './track.js';
 import { vReminders, icsFile, calendarLeave, calendarGone } from './remind.js';
 import { awayAll, awayForm, awayNo } from './away.js';
-import { vShot, shotNote, stepTick, spotOk, spotForm } from './shot.js';
+import { vShot, nextForm, shotNote, stepTick, spotOk, spotForm } from './shot.js';
 import { backup, restore, lostFiles } from './backup.js';
 import { initLock, lock, whenUnlocked, dropFace, veil } from './lock.js';
 import { migrate } from './migrate.js';
@@ -122,7 +122,7 @@ const ACT = {
   jday: d => { S.ui.jd = d.d; render(); const s = $('#jday'), over = s && s.getBoundingClientRect().top + 150 - (innerHeight - 90); if (over > 0) scrollBy({ top: over, behavior: 'smooth' }); },
   jmon: d => { S.ui.jm = d.m || ''; S.ui.jd = undefined; render(); },
   checkday: d => checkinForm(L('checkin').find(r => r.date === d.d) || blank(d.d)),
-  shotnote: shotNote, step: (d, el) => stepTick(d.i, el.checked), spotok: d => spotOk(d.id), spotbad: d => spotForm(find(d.id)),
+  shotnote: shotNote, shotday: d => nextForm(med(d.med)), step: (d, el) => stepTick(d.i, el.checked), spotok: d => spotOk(d.id), spotbad: d => spotForm(find(d.id)),
   jf: d => { S.ui.jf = d.f; S.ui.jlim = 60; render(); },
   jmore: () => { S.ui.jlim = (S.ui.jlim || 60) + 60; render(); },
   pf: d => { S.ui.pf = d.f; render(); },

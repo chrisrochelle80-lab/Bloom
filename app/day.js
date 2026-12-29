@@ -29,7 +29,8 @@ export function vDay() {
   const end = U.add(y, -7 * Math.floor(U.diff(d, y) / 7)), days = Array.from({ length: 7 }, (_, i) => U.add(end, i - 6)), first = oldest(), left = days.map(open);
   const wd = (z, w) => U.pd(z).toLocaleDateString(undefined, { weekday: w }), go = (n, to, label, ok) => `<button type="button" class="mv" data-a="day" data-d="${to}" aria-label="${label}" ${ok ? '' : 'disabled'}>${n < 0 ? '‹' : '›'}</button>`;
   const cell = (z, i) => `<button type="button" data-a="day" data-d="${z}" aria-pressed="${z === d}" aria-label="${wd(z, 'short')} ${+z.slice(8)}${left[i] ? `, ${left[i]} not ticked` : ''}" ${z < first ? 'disabled' : ''}><small>${wd(z, 'short')}</small> <b>${+z.slice(8)}</b><i class="${left[i] ? 'left' : ''}"></i></button>`;
-  const strip = `<section class="sec" style="margin-top:14px"><div class="mh">${go(-1, U.add(d, -7), 'Week before', days[0] > first)}<h2 aria-live="polite">${U.fmt(days[0])} to ${days[0].slice(0, 7) === end.slice(0, 7) ? +end.slice(8) : U.fmt(end)}</h2>${go(1, U.add(d, 7) > y ? y : U.add(d, 7), 'Week after', end < y)}</div>
+  const yr = z => U.diff(z, y) > 180 ? 1 : 0; // the year only once it isn't clear which one
+  const strip = `<section class="sec" style="margin-top:14px"><div class="mh">${go(-1, U.add(d, -7), 'Week before', days[0] > first)}<h2 aria-live="polite">${U.fmt(days[0], { year: 0 })} to ${days[0].slice(0, 7) === end.slice(0, 7) ? `${+end.slice(8)}${yr(end) ? `, ${end.slice(0, 4)}` : ''}` : U.fmt(end, { year: yr(end) })}</h2>${go(1, U.add(d, 7) > y ? y : U.add(d, 7), 'Week after', end < y)}</div>
     <div class="wk past">${days.map(cell).join('')}</div>${left.some(Boolean) ? '<p class="hint undone"><i></i> Something wasn\'t ticked</p>' : ''}</section>`;
 
   const list = [], mood = moodRow(d, tick); if (mood) list.push(mood);
@@ -49,7 +50,7 @@ export function vDay() {
   const group = (h, right, rows) => rows.length ? `<section class="sec"><div class="gh"><h2>${h}</h2>${right}</div>${rows.join('')}</section>` : '';
   const n = U.diff(S.set.startDate, d) + 1;
   return `${top('Earlier days', S.ui.dayFrom?.page || 'today')}<div class="wrap">${strip}
-    ${group(d === y ? 'Yesterday' : wd(d, 'long'), `<span>${list.length && done === list.length ? 'All done' : `${done} of ${list.length} done`}</span>`, [`<p class="hint" style="margin:-8px 0 8px">${U.fmt(d, { year: d.slice(0, 4) === y.slice(0, 4) ? 0 : 1 })}${n > 0 ? `, day ${n}` : ''}</p>`, ...list.map(r => r[1]), said ? item('More about that day', esc(said), { a: 'checkday', data: `data-d="${d}"`, go: 'Edit' }) : item('More about that day', 'Energy, sleep, symptoms or a good moment', { a: 'checkday', data: `data-d="${d}"`, go: 'Add' })])}
+    ${group(d === y ? 'Yesterday' : wd(d, 'long'), `<span>${list.length && done === list.length ? 'All done' : `${done} of ${list.length} done`}</span>`, [`<p class="hint" style="margin:-8px 0 8px">${U.fmt(d, { year: yr(d) })}${n > 0 ? `, day ${n}` : ''}</p>`, ...list.map(r => r[1]), said ? item('More about that day', esc(said), { a: 'checkday', data: `data-d="${d}"`, go: 'Edit' }) : item('More about that day', 'Energy, sleep, symptoms or a good moment', { a: 'checkday', data: `data-d="${d}"`, go: 'Add' })])}
     ${group('Goals', '', habits)}
     ${group('Also that day', '', also)}</div><div class="clear"></div>`;
 }

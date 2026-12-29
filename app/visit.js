@@ -1,7 +1,7 @@
 // Before your visit: one page to read through first, or to hand over.
 import * as U from './util.js';
 import { S, L, ICON, item, top, cap, injMeds, pillMeds, regimens, adherence, onSchedule, rated, labAt, labSay, nextVisit, lastVisit, bpDays, BP_DAYS } from './core.js';
-import { measuresAll, thenNow, show } from './views.js';
+import { measuresAll, thenNow, fromStart, show } from './views.js';
 import { labsDue } from './care.js';
 import { summaryPdf } from './summary.js';
 const { esc } = U;
@@ -12,7 +12,7 @@ const and = l => l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` :
 // Everything the page says, worked out once so the shared copy always matches the screen. It covers the time since
 // the last visit, or since starting (with what came before as the "before") when there hasn't been one.
 function gather(t = U.today()) {
-  const start = S.set.startDate, last = lastVisit(t), base = !last || last.date <= start, from = base ? start < t ? start : t : last.date, x0 = base ? -Infinity : U.ms(from), inR = r => r.date >= from && r.date <= t;
+  const start = S.set.startDate, last = lastVisit(t), base = !last || last.date <= start, from = base ? start < t ? start : t : last.date, x0 = x => base ? fromStart(x, true) : U.ms(from), inR = r => r.date >= from && r.date <= t;
   const all = measuresAll(), rows = [], row = (l, now, was) => rows.push([l, now, was]);
   // doses first, since they explain the rest
   for (const m of injMeds()) {
@@ -24,7 +24,7 @@ function gather(t = U.today()) {
   const moved = [];
   for (const x of all) {
     if (x.lab || x.step || x.ratio || /^(pitch|reso)$/.test(x.k)) continue;
-    const pts = x.pts.filter(p => p[0] >= x0), v = thenNow(x, x0), must = x.k === 'weight' || x.k === 'bp';
+    const since = x.pts.filter(p => p[0] >= x0(x)), pts = since.length || !base ? since : x.pts.slice(-1), v = thenNow(x, x0(x)), must = x.k === 'weight' || x.k === 'bp';
     if (must && pts.length) { const low = x.two?.find(q => q[0] === pts.at(-1)[0])?.[1]; row(x.l, `${v ? v.text(1) : show(x, pts.at(-1)[1]) + (low ? `/${low}` : '')}${unit(x)}`, v ? told(x, v) : `One reading, ${U.fmt(U.ymd(new Date(pts[0][0])))}`); }
     else if (v?.dir) moved.push([x, v]);
   }
@@ -33,13 +33,13 @@ function gather(t = U.today()) {
   const cis = L('checkin').filter(inR), sym = {}; for (const c of cis) for (const y of c.symptoms || []) sym[y] = (sym[y] || 0) + 1;
   const sy = Object.entries(sym).sort((a, b) => b[1] - a[1]).slice(0, 4), wk = rated().find(inR), noticed = wk ? S.set.areas.filter(a => wk.areas?.[a.k]?.lvl > 0).map(a => a.l) : [];
   // missed doses
-  const inj = L('injection').filter(inR), { ok, n } = onSchedule(inj), doses = [], fine = []; let off = 0;
-  if (n && ok < n) doses.push(['Shots', `${n - ok} of ${n} late`]); else if (inj.length) fine.push('shots');
+  const inj = L('injection').filter(inR), sch = onSchedule(inj), { ok, n } = sch, doses = [], fine = []; let off = 0;
+  if (n && ok < n) doses.push(['Shots', sch.early ? `${sch.early} of ${n} early${sch.late ? ` and ${sch.late} late` : ''}` : `${sch.late} of ${n} late`]); else if (inj.length) fine.push('shots');
   for (const m of pillMeds().filter(m => m.slots.length)) { const a = adherence(m, from, t); if (!a) continue; off = Math.max(off, a.off); if (a.due > a.got) doses.push([m.name, `Missed ${a.due - a.got} of ${a.due}`]); else if (a.due) fine.push(m.name); }
   // the latest result of every test, and which of them are outside their target
   const labs = L('lab').filter(r => r.date <= t), latest = S.set.labs.map(d => { const r = labs.find(x => x.vals?.[d.k] != null); return r && { d, v: r.vals[d.k], date: r.date, at: labAt(d, r.vals[d.k]) }; }).filter(Boolean);
   return {
-    v: nextVisit(t), from, base, rows, more: moved.length > 6, sym: sy.map(([k, c]) => `${k} on ${U.plural(c, 'day')}`), noticed, doses, off, logged: !!(inj.length || fine.length || doses.length),
+    v: nextVisit(t), from, base, rows, more: moved.length > 6, sym: sy.map(([k, c]) => `${k} on ${U.plural(c, 'day')}`), noticed, doses, early: sch.early, off, logged: !!(inj.length || fine.length || doses.length),
     out: latest.filter(x => x.at), latest, fresh: latest.some(x => x.date >= from), qs: L('question').filter(q => !q.done).reverse()
   };
 }
@@ -61,7 +61,7 @@ export function vVisit() {
     ${todo.length ? `<section class="sec"><h2>Before you go</h2>${todo.join('')}</section>` : ''}
     <section class="sec"><h2>Questions to ask</h2>${questionList(g.qs)}</section>
     <section class="sec"><h2>What's changed</h2><p class="hint" style="margin:0 0 8px">${g.base ? 'Since you started' : `Since your last visit on ${U.fmt(g.from)}`}.</p>${g.rows.map(r => val(...r)).join('')}${line('Symptoms', g.sym)}${line("Changes you've noticed", g.noticed)}${g.rows.length || g.sym.length || g.noticed.length ? '' : '<p class="empty">Nothing to compare yet. Check-ins and body checks fill this in.</p>'}<a class="lnk out" href="#trends">See everything in Trends</a></section>
-    <section class="sec"><h2>Missed doses</h2>${g.doses.map(([l, x]) => val(l, x)).join('')}${doseNote(g) ? `<p class="${g.doses.length ? 'hint' : ''}">${doseNote(g)}</p>` : ''}</section>
+    <section class="sec"><h2>${g.early ? 'Missed or off schedule' : 'Missed doses'}</h2>${g.doses.map(([l, x]) => val(l, x)).join('')}${doseNote(g) ? `<p class="${g.doses.length ? 'hint' : ''}">${doseNote(g)}</p>` : ''}</section>
     <section class="sec"><h2>Labs outside target</h2>${g.out.map(x => val(x.d.l, x.v, `${U.fmt(x.date)}, target ${target(x.d)}`, labSay(x.at), x.d.u)).join('')}<p class="${g.out.length ? 'hint' : ''}">${labNote(g)}</p></section>
     <button type="button" class="btn wide" style="margin-top:26px" data-a="visitpdf">Share this page as a PDF</button>
     <a class="lnk out" href="#summary">See the full summary</a></div>`;
@@ -78,7 +78,7 @@ export function visitPdf() {
     brief: true, file: 'visit', secs: [
       { h: 'Overview', rows: [['Name', S.set.name || 'Not given'], ['Start date', `${Y(S.set.startDate)} (${dn >= 0 ? `day ${dn + 1}` : `in ${U.plural(-dn, 'day')}`})`], ['Period covered', `${Y(g.from)} to ${Y(t)}`]] },
       ...list('Questions', g.qs.map((q, i) => [`${i + 1}.`, q.text])), ...list("What's changed", changed),
-      { h: 'Missed doses', rows: g.doses.length ? [...g.doses, ...(g.off ? [['Not counted', doseNote(g)]] : [])] : [['Doses', doseNote(g)]] },
+      { h: g.early ? 'Missed or off schedule' : 'Missed doses', rows: g.doses.length ? [...g.doses, ...(g.off ? [['Not counted', doseNote(g)]] : [])] : [['Doses', doseNote(g)]] },
       { h: 'Labs outside target', rows: [...g.out.map(x => [x.d.l, `${x.v} ${x.d.u || ''}, ${labSay(x.at)} (${target(x.d)}), on ${Y(x.date)}`]), [g.out.length ? 'Others' : 'Results', labNote(g)]] }
     ]
   });

@@ -1,6 +1,6 @@
 // Shot day: where shots go, a picture of the spots, supplies and steps, and how the spot feels the next day.
 import * as U from './util.js';
-import { S, L, F, SITES, siteKind, siteName, cap, find, injMeds, vol, strength, doseOn, nextDue, activeVial, suggestSite, suggests, item, top, put, saveSet, sheet, toast, rerender, closeSheet } from './core.js';
+import { S, L, F, SITES, siteKind, siteName, cap, find, injMeds, vol, strength, doseOn, nextDue, offDay, activeVial, suggestSite, suggests, item, top, put, saveSet, sheet, toast, rerender, closeSheet } from './core.js';
 const { $, $$, esc } = U;
 
 export const REACT = ['Bruise', 'Bleeding', 'Lump', 'Itchy', 'Red or warm', 'Sore next day', 'Hit a nerve'];
@@ -93,6 +93,26 @@ export const stepTick = (i, on) => { ticked()[on ? 'add' : 'delete'](i); };
 export const stepsDone = () => { S.ui.steps = null; };
 const LINKS = [['MedlinePlus, giving a shot into a muscle', 'https://medlineplus.gov/ency/patientinstructions/000935.htm'], ['FDA, getting rid of needles safely', 'https://www.fda.gov/medical-devices/consumer-products/safely-using-sharps-needles-and-syringes-home-work-and-travel']];
 
+// ---------- a shot off its usual day ----------
+const long = d => U.pd(d).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }), weekday = d => U.pd(d).toLocaleDateString(undefined, { weekday: 'long' });
+const howOff = n => `${Math.abs(n) === 1 ? 'a day' : `${Math.abs(n)} days`} ${n < 0 ? 'early' : 'late'}`;
+// Which day the next one falls on: counted from this shot, or back on the usual day. It's kept with the shot.
+export function nextForm(m) {
+  const o = m && offDay(m); if (!o) return;
+  const on = nextDue(m), row = (d, how) => `<label class="row pick"><input type="radio" class="cb" name="next" value="${d}" ${d === on ? 'checked' : ''}><span><b>${long(d)}</b><small>${how}${U.plural(U.diff(o.l.date, d), 'day')} after this one</small></span></label>`;
+  sheet('Your next shot', `<p>${o.l.date === U.today() ? 'Your shot is saved. It was' : `Your last shot was`} ${howOff(o.off)}. When do you want the next one?</p>
+    <fieldset class="days"><legend class="vh">Next shot</legend>${row(o.next, '')}${row(o.usual, 'Back on your usual day, ')}</fieldset>
+    <p class="hint">If you're not sure which is right for you, ask your provider or pharmacist.</p>`, async fd => {
+    const next = fd.get('next'); await put({ ...find(o.l.id), next }); rerender(); toast(`Next shot ${long(next)}`);
+  });
+}
+// On Today until you've chosen, or until the usual day has passed.
+export function dayRow(m) {
+  const o = offDay(m); if (!o || o.l.next || o.usual < U.today()) return '';
+  const every = doseOn(m).interval % 7 === 0;
+  return item(every ? `Keep your shots on ${weekday(o.usual)}?` : 'Back to your usual shot day?', `The last one was ${howOff(o.off)}, so the next is ${every ? weekday(o.next) : long(o.next)} for now`, { a: 'shotday', data: `data-med="${m.id}"`, go: 'Choose' });
+}
+
 export function vShot() {
   const all = injMeds(), m = [...all].sort((a, b) => nextDue(a).localeCompare(nextDue(b)))[0]; if (!m) return `${top('Shot day', 'more')}<div class="wrap"><p class="empty">Add an injection under Medications and its steps show here.</p></div>`;
   const { dose } = doseOn(m), v = activeVial(m), ml = vol(m, dose, v), c = strength(m, v), next = suggestSite(m), on = ticked(), note = S.set.shotNote;
@@ -102,7 +122,7 @@ export function vShot() {
   return `${top('Shot day', 'more', `<button class="btn sm" data-a="inj" data-med="${m.id}">Log it</button>`)}<div class="wrap">
     <p style="margin-top:4px">A reminder for shots into a muscle. If your provider showed you another way, do it their way.</p>
     <div class="note draw" style="margin-top:16px"><small>Draw${all.length > 1 && m.name ? `, ${esc(m.name)}` : ''}</small><b>${ml != null ? `${ml} mL` : 'Not set'}</b><span>${ml != null ? `${dose} mg at ${c} mg/mL. ` : 'Add the strength from the vial label under Medications. '}${esc(cap(siteName(next)))} is next in turn.</span></div>
-    <div style="margin-top:10px">${item('Your notes', note ? esc(note).replace(/\n/g, '<br>') : 'Needle sizes, or what your nurse told you', { a: 'shotnote', go: note ? 'Edit' : 'Add', cls: 'first' })}</div>
+    <div style="margin-top:10px">${offDay(m) ? item(`Next shot ${long(nextDue(m))}`, `Your last one was ${howOff(offDay(m).off)}`, { a: 'shotday', data: `data-med="${m.id}"`, go: 'Change', cls: 'first' }) : ''}${item('Your notes', note ? esc(note).replace(/\n/g, '<br>') : 'Needle sizes, or what your nurse told you', { a: 'shotnote', go: note ? 'Edit' : 'Add', cls: offDay(m) ? '' : 'first' })}</div>
     <section class="sec"><h2>Get ready</h2>${tick(READY, 'r')}</section>
     <section class="sec"><h2>Steps</h2>${tick(steps(ml != null ? `${ml} mL` : ''), 's')}
       <p class="hint">Some clinics have you pull back on the plunger first to check for blood, and some don't. Do what you were shown.</p>

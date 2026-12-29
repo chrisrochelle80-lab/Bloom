@@ -212,17 +212,30 @@ export function doseOn(m, date = U.today()) {
 }
 export const nextChange = m => regimens(m.id).slice(1).find(r => r.date > U.today());
 export const lastInj = id => L('injection').find(r => r.medId === id);
-export const nextDue = m => { const l = lastInj(m.id); return l ? U.add(l.date, doseOn(m).interval) : (regimens(m.id)[0]?.date || S.set.startDate); };
-// How many injections came within a day of their interval, using the interval in force at the time.
+// When the shot after this one is due: the day picked for it (its next), or its interval later. A day that was picked
+// before the interval changed no longer holds.
+export function dueAfter(m, l, on = U.today()) {
+  const { interval } = doseOn(m, on); return l.next > l.date && interval === doseOn(m, l.date).interval ? l.next : U.add(l.date, interval);
+}
+export const nextDue = m => { const l = lastInj(m.id); return l ? dueAfter(m, l) : (regimens(m.id)[0]?.date || S.set.startDate); };
+// When the latest shot came a few days off its day, the next one can count from it or go back to the usual day:
+// { l, off: days late or -early, next, usual }. Further off than that, it's simply a new day.
+export function offDay(m) {
+  const [l, p] = L('injection').filter(r => r.medId === m.id); if (!p) return null;
+  const { interval } = doseOn(m), was = dueAfter(m, p, l.date), off = U.diff(was, l.date);
+  return off && Math.abs(off) < interval / 2 ? { l, off, next: U.add(l.date, interval), usual: U.add(was, interval) } : null;
+}
+// How injections fell against the day each was due. Within a day of it counts as on schedule.
 export function onSchedule(injs) {
-  const prev = {}; let ok = 0, n = 0;
+  const prev = {}; let n = 0, early = 0, late = 0;
   for (const r of [...injs].sort((a, b) => byDate(b, a))) {
     const m = med(r.medId), p = prev[r.medId]; prev[r.medId] = r;
-    if (!m || !p) continue;
-    n++; if (U.diff(p.date, r.date) <= doseOn(m, p.date).interval + 1) ok++;
+    if (!m || !p || p.date === r.date) continue;
+    const off = U.diff(dueAfter(m, p, p.date), r.date); n++; if (off < -1) early++; else if (off > 1) late++;
   }
-  return { ok, n };
+  return { ok: n - early - late, n, early, late };
 }
+export const offSay = q => [q.early && `${q.early} early`, q.late && `${q.late} late`].filter(Boolean).join(' and ');
 // The shot before a date, for reading a lab result: levels depend on how long ago it was.
 export function sinceShot(date) {
   const l = L('injection'), p = l.find(r => r.date < date), days = p && U.diff(p.date, date);

@@ -1,9 +1,9 @@
 // Trends: a short list for each side of things, and a page of its own for every measurement.
 import * as U from './util.js';
 import { lineChart, spark, cycleChart, rangeWord, rangeBar } from './charts.js';
-import { S, L, labAt, labSay, labGroups, injMeds, pillMeds, doseOn, onSchedule, adherence, siteName, LEVELS, shown, lu, rated, after } from './core.js';
+import { S, L, labAt, labSay, labGroups, injMeds, pillMeds, doseOn, onSchedule, offSay, adherence, siteName, LEVELS, shown, lu, rated, after } from './core.js';
 import { canAim, amount, progress, live } from './goals.js';
-import { measuresAll, thenNow, show, rolling, sentence, overFor } from './views.js';
+import { measuresAll, thenNow, fromStart, show, rolling, sentence, overFor } from './views.js';
 const { $, $$, esc } = U;
 
 const TABS = { mind: 'Mind', body: 'Body', shape: 'Shape', labs: 'Labs', doses: 'Doses' };
@@ -23,7 +23,7 @@ const unitOf = x => x.k === 'reso' ? 'of 100' : x.unit || '';
 // ---------- the list ----------
 // How far along each kind is until there's enough for a first real comparison.
 function starting(tab, all) {
-  const most = p => Math.max(0, ...all.filter(m => m.k.startsWith(p)).map(m => m.pts.length)), t = U.today(), s = S.set;
+  const most = p => Math.max(0, ...all.filter(m => m.k.startsWith(p)).map(m => m.pts.filter(q => q[0] >= fromStart(m)).length)), t = U.today(), s = S.set;
   const [n, of, kind, why, a, go] = {
     mind: [most('s:'), 14, 'check-ins', 'After 14 check-ins, Bloom can tell a real change from an off day.', 'checkin', !L('checkin').some(r => r.date === t) && 'Check in for today'],
     shape: [most('m:'), 4, 'body checks', 'After 4 body checks, Bloom can see past a slipping tape.', 'weekly', !L('weekly').some(r => r.date > U.add(t, -6)) && 'Do a body check'],
@@ -41,7 +41,7 @@ function did(x, v, n, early) {
   return [early ? '' : `${n} of ${x.need} ${x.of}`];
 }
 function headline(rows, early, range) {
-  const over = overFor(range), moved = rows.filter(r => r.v?.dir), [a] = moved, l = moved.map(r => lower(r.x.l)), n = l.length > 4 ? 3 : l.length - 1;
+  const moved = rows.filter(r => r.v?.dir), over = overFor(range, ...moved.map(r => r.x)), [a] = moved, l = moved.map(r => lower(r.x.l)), n = l.length > 4 ? 3 : l.length - 1;
   if (a && rows.length < 2) return [`${a.x.noun} is ${a.v.dir > 0 ? 'up' : 'down'}`, `From ${a.v.text(0)} to ${a.v.text(1)}${a.x.unit ? ` ${a.x.unit}` : ''}, ${over}.`];
   if (l.length > 1) return [`${l.length} of ${rows.length} have changed`, `${[l.slice(0, n).join(', '), l.length > 4 ? `${l.length - 3} more` : l.at(-1)].join(' and ')}, ${over}.`.replace(/^./, c => c.toUpperCase())];
   if (a) return [`1 of ${rows.length} has changed`, `${a.x.noun} is ${a.v.dir > 0 ? 'up' : 'down'}, from ${a.v.text(0)} to ${a.v.text(1)}${a.x.unit ? ` ${a.x.unit}` : ''}, ${over}.`];
@@ -52,10 +52,10 @@ export function vTrends() {
   const s = S.set, t = U.today(), tr = ui(), all = measuresAll(), has = k => ({ mind: s.scales.length, shape: s.measures.length, labs: s.labs.length, doses: s.meds.length })[k] ?? 1;
   const tabs = Object.keys(TABS).filter(k => has(k) || all.some(m => tabOf(m.k) === k)), tab = tabs.includes(tr.tab) ? tr.tab : tabs[0], mine = all.filter(m => tabOf(m.k) === tab).sort((a, b) => !!b.ratio - !!a.ratio);
   const wk = rated(), firsts = [...mine.map(m => m.pts[0][0]), ...(tab === 'doses' ? [L('injection').at(-1)] : tab === 'body' ? [wk.at(-1), L('checkin').at(-1)] : []).filter(Boolean).map(r => U.ms(r.date)), at(0)];
-  const { long, range, x0, x1 } = spanOf(Math.min(...firsts)), inR = r => U.ms(r.date) >= x0 && r.date <= t, early = starting(tab, all);
-  const rows = mine.map(x => ({ x, v: thenNow(x, x0), n: x.pts.filter(q => q[0] >= x0).length })).filter(r => r.n || r.x.step);
-  const row = ({ x, v, n }) => {
-    const l = x.pts.at(-1), low = x.two?.find(q => q[0] === l[0])?.[1], line = n > (x.smooth ? 4 : 1) || (x.step && x.pts.length > 1), [said, yes] = did(x, v, n, early), at = x.lab && labAt(x.lab, l[1]), words = at ? `${said}, ${labSay(at)}` : said, u = unitOf(x);
+  const { long, range, x0, x1 } = spanOf(Math.min(...firsts)), base = x => range ? x0 : fromStart(x), inR = r => U.ms(r.date) >= x0 && r.date <= t, early = starting(tab, all);
+  const rows = mine.map(x => ({ x, v: thenNow(x, base(x)), n: x.pts.filter(q => q[0] >= x0).length, since: x.pts.filter(q => q[0] >= base(x)).length })).filter(r => r.n || r.x.step);
+  const row = ({ x, v, n, since }) => {
+    const l = x.pts.at(-1), low = x.two?.find(q => q[0] === l[0])?.[1], line = n > (x.smooth ? 4 : 1) || (x.step && x.pts.length > 1), [said, yes] = did(x, v, since, early), at = x.lab && labAt(x.lab, l[1]), words = at ? `${said}, ${labSay(at)}` : said, u = unitOf(x);
     return `<button class="tm ${line ? '' : 'solo'}" type="button" data-a="trend" data-f="${esc(x.k)}"><span><b>${esc(x.l)}</b>${words ? `<small class="${yes ? 'yes' : ''}">${words}</small>` : ''}</span>${line ? `<span class="sp" data-k="${esc(x.k)}"></span>` : ''}<span class="n">${v ? v.text(1) : show(x, l[1]) + (low ? `/${low}` : '')}${u ? `<small>${esc(u)}</small>` : ''}</span></button>`;
   };
   const list = (h, l, hint = '') => l.length ? `<section class="sec">${h ? `<h2>${h}</h2>` : ''}${l.map(row).join('')}${hint ? `<p class="hint">${hint}</p>` : ''}</section>` : '';
@@ -78,9 +78,9 @@ export function vTrends() {
       + (sym.length ? `<section class="sec"><h2>Symptoms</h2><p class="hint" style="margin:0 0 8px">Days noted, out of ${U.plural(cr.length, 'check-in')}.</p><div class="bars">${sym.map(([k, v]) => bar(k, v / cr.length * 100, v)).join('')}</div></section>` : '');
   }
   if (tab === 'doses') {
-    const ir = L('injection').filter(inR), { ok, n } = onSchedule([...ir].reverse()), si = {}; for (const r of ir) if (r.site) si[r.site] = (si[r.site] || 0) + 1;
+    const ir = L('injection').filter(inR), sch = onSchedule([...ir].reverse()), { ok, n } = sch, si = {}; for (const r of ir) if (r.site) si[r.site] = (si[r.site] || 0) + 1;
     const sites = Object.entries(si).sort((a, b) => b[1] - a[1]), adh = pillMeds().filter(m => m.slots.length).map(m => [m, adherence(m, U.add(t, -29), t)]).filter(q => q[1]?.due), away = Math.max(0, ...adh.map(q => q[1].off));
-    head = ir.length ? [`${U.plural(ir.length, 'shot')} logged`, n ? `${ok === n ? 'Every one' : `${ok} of ${n}`} on schedule ${overFor(range)}.` : 'Each one you log adds to this.'] : ['Your doses', 'Shots and pills show here once you log them.'];
+    head = ir.length ? [`${U.plural(ir.length, 'shot')} logged`, n ? `${ok === n ? 'Every one' : `${ok} of ${n}`} on schedule${ok === n ? '' : `, ${offSay(sch)},`} ${overFor(range)}.` : 'Each one you log adds to this.'] : ['Your doses', 'Shots and pills show here once you log them.'];
     body = list('', rows)
       + (sites.length ? `<section class="sec"><h2>Where your shots went</h2><div class="bars">${sites.map(([k, v]) => bar(siteName(k).replace(/^./, c => c.toUpperCase()), v / sites[0][1] * 100, v)).join('')}</div></section>` : '')
       + (adh.length ? `<section class="sec"><h2>Pills taken</h2><p class="hint" style="margin:0 0 8px">Last 30 days, or since you started each one.${away ? ` ${U.plural(away, 'day')} with nothing logged ${away === 1 ? 'is' : 'are'} left out.` : ''}</p><div class="bars">${adh.map(([m, a]) => bar(m.name, a.pct, a.pct + '%')).join('')}</div><button class="lnk" data-a="day">Tick pills for an earlier day</button></section>` : '');
@@ -131,8 +131,8 @@ function onlyOne(x) {
 }
 export function vTrend() {
   const s = S.set, tr = ui(), all = measuresAll(), x = all.find(m => m.k === tr.sel) || all.find(m => m.k === 's:mood') || all[0]; if (!x) return vTrends();
-  const { long, range, x0, x1 } = spanOf(x.pts[0][0]), one = x.pts.length < 2, flat = one && x.lab?.lo == null && x.lab?.hi == null, tn = thenNow(x, x0), raw = cut(x, x0, x1), num = v => show(x, v);
-  const goal = L('goal').find(g => g.kind === 'num' && live(g) && g.metric === x.k), gp = goal && progress(goal), aim = goal && amount(x, goal.target), [h, p0] = one ? onlyOne(x) : sentence(x, tn, range, raw.length);
+  const { long, range, x0, x1 } = spanOf(x.pts[0][0]), one = x.pts.length < 2, flat = one && x.lab?.lo == null && x.lab?.hi == null, tn = thenNow(x, range ? x0 : fromStart(x)), raw = cut(x, x0, x1), num = v => show(x, v);
+  const goal = L('goal').find(g => g.kind === 'num' && live(g) && g.metric === x.k), gp = goal && progress(goal), aim = goal && amount(x, goal.target), [h, p0] = one ? onlyOne(x) : sentence(x, tn, range, raw.length), old = tn && !range && tn.ta > x.pts[0][0];
   const p = p0 + (goal && gp.cur != null ? gp.there ? ` That's your goal of ${aim}.` : ` Your goal is ${aim}.` : ''), aims = !goal && canAim(x) && shown('goals') && x.k !== 'r:waist-hips';
   const shots = L('injection').filter(r => r.date <= U.today()).reverse().map(r => U.ms(r.date)), bt = between(x, x0), last = raw.at(-1), said = tn && x.err && last && num(last[1]) !== tn.text(1) && !x.two;
   const more = x.lab && shown('labs') ? ['labs', 'See all your lab results'] : /^(pitch|reso)$/.test(x.k) && shown('voice') ? ['voice', 'See your voice recordings'] : null;
@@ -149,7 +149,7 @@ export function vTrend() {
   return `<header class="say one"><div class="wrap"><a class="back" href="#${tr.from || 'trends'}">‹ ${tr.from ? 'Back' : 'Trends'}</a><h1>${esc(h)}</h1><p>${kept(p)}</p></div></header><div class="wrap">
     ${flat ? '' : '<div class="chart" id="main" style="min-height:264px"></div>'}
     ${long ? `<div class="seg" style="margin-top:14px">${[[30, '30 days'], [90, '90 days'], [365, 'Year'], [0, 'All']].map(([v, l]) => `<button type="button" class="${range === v ? 'on' : ''}" aria-pressed="${range === v}" data-a="range" data-f="${v}">${l}</button>`).join('')}</div>` : ''}
-    ${one ? '' : `<p class="hint" style="margin-top:12px">${[said && `Your latest is ${x.scale ? U.r1(last[1]) : num(last[1])}${x.unit ? ` ${x.unit}` : ''}, ${day(last[0]) === 'today' ? 'today' : `on ${day(last[0])}`}.`, x.smooth && (raw.length > MANY ? 'The line is a 7-day average.' : `The line is a 7-day average, and dots are single ${x.of}.`), shots.some(q => q >= x0) && 'Pink petals are shots.', 'Drag to read a day.'].filter(Boolean).join(' ')}</p>`}
+    ${one ? '' : `<p class="hint" style="margin-top:12px">${[said && `Your latest is ${x.scale ? U.r1(last[1]) : num(last[1])}${x.unit ? ` ${x.unit}` : ''}, ${day(last[0]) === 'today' ? 'today' : `on ${day(last[0])}`}.`, x.smooth && (raw.length > MANY ? 'The line is a 7-day average.' : `The line is a 7-day average, and dots are single ${x.of}.`), shots.some(q => q >= x0) && 'Pink petals are shots.', old && "Earlier readings are on the chart, but aren't compared.", 'Drag to read a day.'].filter(Boolean).join(' ')}</p>`}
     ${goal ? `<button type="button" class="lnk" data-a="goal" data-id="${goal.id}">See your goal</button>` : aims ? `<button type="button" class="lnk" data-a="goalfor" data-f="${esc(x.k)}">Set a goal for ${esc(lower(x.l))}</button>` : ''}
     ${more ? `<a class="lnk out" href="#${more[0]}">${more[1]}</a>` : ''}
     ${one ? '' : `<details id="nums"><summary class="lnk">Show ${esc(lower(x.l))} as a table</summary><table class="cmpt"><tbody></tbody></table></details>`}

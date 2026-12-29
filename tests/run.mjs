@@ -461,6 +461,66 @@ T('earlier days: before anything is logged', async () => {
   // past midnight the night before still counts as today
   await p.clock.setSystemTime(new Date('2026-12-24T01:30:00')); await go(p, 'more'); await go(p, 'day'); eq('up late', await p.locator('.past button').last().getAttribute('data-d'), '2026-12-22'); eq('no errors', p.errs, []);
 });
+T('since you started: what came before the first dose stays out of it', async () => {
+  const p = await setup(await open(b, s.url, { clock: '2027-02-10T12:00:00' }), { start: '2027-01-11' }), text = () => p.innerText('#view');
+  const weigh = l => ev(p, ({ co, S }, l) => co.commit({ del: S.recs.filter(r => r.type === 'health').map(r => r.id), put: l.map(([d, w]) => ({ type: 'health', id: 'h' + d, date: d, weight: w })) }), l);
+  // ten pounds went in the weeks before, and nothing since
+  await weigh([['2026-12-14', 190], ['2026-12-18', 190], ['2026-12-21', 190], ['2026-12-24', 190], ['2026-12-28', 190], ['2027-01-02', 189], ['2027-01-08', 180], ['2027-01-10', 180], ['2027-01-14', 180], ['2027-01-20', 180], ['2027-01-26', 180], ['2027-02-01', 180], ['2027-02-06', 180], ['2027-02-09', 180]]);
+  await tab(p, 'body'); check('not in the list', /Weight\s+No clear change/.test(await text()) && !/is down/.test(await text()), await text());
+  await trend(p, 'weight'); check('nor on its own page', /Your weight is about the same since you started/.test(await text()) && /4 readings from when you started averaged 180 lb/.test(await text()), await text()); check('and it says so', /Earlier readings are on the chart, but aren't compared/.test(await text()), await text());
+  await go(p, 'visit'); check('nor on the page for a visit', /Weight\s+No clear change\s+180 lb/.test(await text()), await text());
+  await go(p, 'recap'); check('nor in the recap', !/190|18[4-9]/.test(await text()), await text());
+  // a change that did come after still shows, measured from the start
+  await weigh([['2026-12-28', 190], ['2027-01-08', 180], ['2027-01-10', 180], ['2027-01-12', 180], ['2027-01-20', 174], ['2027-01-28', 173], ['2027-02-08', 172]]); await tab(p, 'body'); check('a real change', /Weight\s+Down from 180/.test(await text()), await text());
+  // nothing in that week: the last one before it is where you started
+  await weigh([['2026-10-20', 200], ['2026-12-20', 185], ['2027-01-15', 180], ['2027-01-20', 180], ['2027-01-25', 180], ['2027-02-01', 180], ['2027-02-05', 180]]); eq('the last one before', await ev(p, async ({ U }) => { const v = await import('./app/views.js'); return U.ymd(new Date(v.fromStart(v.measuresAll().find(x => x.k === 'weight')))); }), '2026-12-20');
+  // all of it before: still compared, but not as something since you started
+  await weigh([['2026-12-01', 190], ['2026-12-02', 190], ['2026-12-03', 190], ['2026-12-04', 190], ['2026-12-19', 180], ['2026-12-20', 180], ['2026-12-21', 180], ['2026-12-22', 180]]); await trend(p, 'weight'); check('only from before', /Your weight is down so far/.test(await text()) && !/since you started/.test(await text()), await text()); await tab(p, 'body'); check('in the list too', /From 190 to 180 lb, so far\./.test(await text()), await text()); await go(p, 'visit'); check('and a visit page about since you started leaves it out', /Weight\s+One reading, Dec 22, 2026\s+180 lb/.test(await text()), await text());
+  // a chosen range is about those days, whenever you started
+  await weigh([['2026-12-28', 190], ['2027-01-13', 190], ['2027-01-14', 190], ['2027-01-15', 190], ['2027-02-07', 180], ['2027-02-08', 180], ['2027-02-09', 180]]); await trend(p, 'weight'); await p.click('[data-a=range][data-f="30"]'); check('the last 30 days', /Your weight is down over the last 30 days/.test(await text()), await text());
+  eq('no errors', p.errs, []);
+});
+const shots = (p, l) => ev(p, ({ co, S }, l) => co.commit({ del: S.recs.filter(r => r.type === 'injection').map(r => r.id), put: l.map(d => ({ type: 'injection', id: 'i' + d, date: d, time: '19:00', medId: S.set.meds[0].id, doseMg: 2.5, volMl: .25, site: 'L thigh', reactions: [] })) }), l);
+const moveTo = async (p, d) => { await p.clock.setSystemTime(new Date(d + 'T12:00:00')); await p.evaluate(() => dispatchEvent(new Event('focus'))); await go(p, 'more'); await go(p, 'today'); };
+T('a shot a day early: which day next', async () => {
+  const p = await setup(await open(b, s.url, { clock: '2027-02-15T12:00:00' }), { start: '2027-02-02' }), text = () => p.innerText('#view'), sheet = () => p.innerText('#sheet'), due = () => ev(p, ({ co, S }) => co.nextDue(S.set.meds[0]));
+  await shots(p, ['2027-02-02', '2027-02-09']); await ev(p, async () => (await import('./app/remind.js')).calendarGone()); await go(p, 'more'); await go(p, 'today');
+  await p.click('#view [data-a=inj]'); await p.waitForSelector('#sheet[open]'); await p.click('dialog[open] [type=submit]'); await p.waitForSelector('[name=next]');
+  check('asks right after', /Your next shot/.test(await sheet()) && /a day early/.test(await sheet()) && /Monday, Feb 22\s+7 days after this one/.test(await sheet()) && /Tuesday, Feb 23\s+Back on your usual day, 8 days after this one/.test(await sheet()) && /ask your provider or pharmacist/.test(await sheet()), await sheet()); eq('the shot is already saved', await ev(p, ({ co }) => co.L('injection').length), 3); eq('on its interval to begin with', await p.locator('[name=next]:checked').inputValue(), '2027-02-22');
+  // closing it leaves the interval as it is, and Today still offers
+  await p.click('[data-x]'); await saved(p); eq('until you choose', await due(), '2027-02-22'); check('Today offers it', /Keep your shots on Tuesday\?/.test(await text()), await text()); await p.click('[data-a=shotday]'); await p.check('[name=next][value="2027-02-23"]'); await p.click('dialog[open] [type=submit]'); await saved(p); await p.waitForTimeout(80);
+  eq('back on Tuesday', await due(), '2027-02-23'); check('Today knows', /Next shot Feb 23|Next shot Tuesday/.test(await text()) && !/Keep your shots on/.test(await text()), await text()); check('Calendar is still right', !/Calendar still says/.test(await text()), await text());
+  await go(p, 'shot'); check('can be changed on Shot day', /Next shot Tuesday, Feb 23/.test(await text()), await text()); await p.click('[data-a=shotday]'); eq('with your choice marked', await p.locator('[name=next]:checked').inputValue(), '2027-02-23'); await p.click('[data-x]'); await saved(p);
+  await moveTo(p, '2027-02-22'); check('not due on Monday', /Next shot tomorrow/.test(await text()), await text()); await moveTo(p, '2027-02-23'); check('due on Tuesday, and not late', /Shot due today/.test(await text()) && !/late/.test(await text()), await text());
+  // on time after that: nothing to ask
+  await p.click('#view .it[data-a=inj]'); await p.waitForSelector('#sheet[open]'); eq('no warning', await p.locator('#fwarn:visible').count(), 0); await p.click('dialog[open] [type=submit]'); await saved(p); eq('nothing to ask on the usual day', [await p.locator('[name=next]').count(), await due()], [0, '2027-03-02']); check('all on schedule', /on schedule/.test(await (async () => { await tab(p, 'doses'); return text(); })()) && /Every one on schedule/.test(await text()), await text());
+  eq('no errors', p.errs, []);
+});
+T('a shot off its day: the edges', async () => {
+  const p = await setup(await open(b, s.url, { clock: '2027-02-18T12:00:00' }), { start: '2027-02-02' }), off = () => ev(p, ({ co, S }) => { const o = co.offDay(S.set.meds[0]); return o && [o.off, o.next, o.usual]; }), due = () => ev(p, ({ co, S }) => co.nextDue(S.set.meds[0]));
+  await shots(p, ['2027-02-02']); eq('one shot has no usual day', await off(), null); await shots(p, ['2027-02-02', '2027-02-09']); eq('on the day', await off(), null);
+  await shots(p, ['2027-02-02', '2027-02-11']); eq('two days late', await off(), [2, '2027-02-18', '2027-02-16']); await shots(p, ['2027-02-02', '2027-02-06']); eq('three days early', await off(), [-3, '2027-02-13', '2027-02-16']); await shots(p, ['2027-02-02', '2027-02-05']); eq('further off is a new day', [await off(), await due()], [null, '2027-02-12']); await shots(p, ['2027-01-05', '2027-02-02']); eq('and so is a long gap', await off(), null);
+  // choosing a day belongs to that shot: moving the shot or the interval lets go of it
+  const pick = d => ev(p, ({ co }, d) => co.put({ ...co.L('injection')[0], next: d }), d);
+  await shots(p, ['2027-02-02', '2027-02-08', '2027-02-15']); await pick('2027-02-23'); eq('chosen', await due(), '2027-02-23'); await go(p, 'journal'); await p.click('[data-a=edit][data-id="i2027-02-15"]'); await p.waitForSelector('#sheet[open]'); await p.evaluate(() => { document.querySelector('#fmore').open = true; }); await p.fill('[name=date]', '2027-02-16'); await p.click('dialog[open] [type=submit]'); await saved(p); eq('moved to another day', await due(), '2027-02-23'); eq('without the old choice', await ev(p, ({ co }) => co.L('injection')[0].next ?? null), null);
+  await pick('2027-02-24'); await ev(p, ({ co, S }) => co.put({ type: 'regimen', id: 'r2', medId: S.set.meds[0].id, date: '2027-02-17', dose: 2.5, interval: 5 })); eq('a new interval counts from the shot', await due(), '2027-02-21'); await ev(p, ({ co }) => co.commit({ del: ['r2'] }));
+  // a choice shorter than the interval isn't warned about, and Earlier days follows it
+  await shots(p, ['2027-02-02', '2027-02-11']); await pick('2027-02-16'); await moveTo(p, '2027-02-16'); await p.click('#view .it[data-a=inj]'); await p.waitForSelector('#sheet[open]'); eq('no warning on the chosen day', await p.locator('#fwarn:visible').count(), 0); await p.click('[data-x]'); await saved(p);
+  await moveTo(p, '2027-02-19'); await go(p, 'day'); await p.click('.past [data-d="2027-02-16"]'); await p.waitForTimeout(80); check('due that day', /Shot\s+Due that day/.test(await p.innerText('#view')), await p.innerText('#view')); await p.click('.past [data-d="2027-02-18"]'); await p.waitForTimeout(80); check('not on the other one', !/Due that day/.test(await p.innerText('#view')), await p.innerText('#view'));
+  // it's kept in a backup
+  eq('kept in a backup', await ev(p, async ({ co }) => { const m = await import('./app/backup.js'); return typeof m.backup === 'function' && co.L('injection')[0].next; }), '2027-02-16'); eq('no errors', p.errs, []);
+});
+T('shots well before or after their day', async () => {
+  const p = await setup(await open(b, s.url, { clock: '2027-03-10T12:00:00' }), { start: '2027-02-02' }), text = () => p.innerText('#view'), say = () => p.innerText('.say'), count = () => ev(p, ({ co }) => { const { ok, n, early, late } = co.onSchedule(co.L('injection')); return [ok, n, early, late]; });
+  await shots(p, ['2027-02-02', '2027-02-09', '2027-02-11']); eq('five days early', await count(), [1, 2, 1, 0]); await tab(p, 'doses'); check('Trends', /1 of 2 on schedule, 1 early, since you started\./.test(await say()), await say()); await go(p, 'summary'); check('the summary', /On schedule\s+1 of 2 intervals, 1 early/.test(await text()), await text()); await go(p, 'visit'); check('the visit page', /Missed or off schedule/.test(await text()) && /Shots\s+1 of 2 early/.test(await text()), await text());
+  await shots(p, ['2027-02-02', '2027-02-05', '2027-02-12', '2027-02-23']); eq('one of each', await count(), [1, 3, 1, 1]); await tab(p, 'doses'); check('both said', /1 of 3 on schedule, 1 early and 1 late, since you started\./.test(await say()), await say());
+  await shots(p, ['2027-02-02', '2027-02-08', '2027-02-16', '2027-02-23']); eq('a day either way is fine', await count(), [3, 3, 0, 0]); await go(p, 'visit'); check('nothing to say', /Missed doses\s+No missed doses\./.test(await text()), await text()); eq('no errors', p.errs, []);
+});
+T('earlier days over the new year', async () => {
+  const p = await setup(await open(b, s.url, { clock: '2026-12-31T12:00:00' }), { start: '2026-12-01' }), head = () => p.innerText('.mh h2'), at = async d => { await moveTo(p, d); await go(p, 'day'); return head(); };
+  eq('on January 1', await at('2027-01-01'), 'Dec 25 to 31'); eq('across it', await at('2027-01-04'), 'Dec 28 to Jan 3'); await p.click('.past [data-d="2026-12-30"]'); await p.waitForTimeout(80); check('a day in the old year', /Dec 30, day 30/.test(await p.innerText('#view')), await p.innerText('#view'));
+  await at('2027-12-20'); await ev(p, ({ S }) => { S.ui.day = '2026-12-30'; }); await go(p, 'more'); await go(p, 'day'); eq('long ago, with the year', await head(), 'Dec 28 to Jan 3, 2027'); check('on the day too', /Dec 30, 2026, day 30/.test(await p.innerText('#view')), await p.innerText('#view')); eq('no errors', p.errs, []);
+});
 T('letter to yourself', async () => {
   const p = await setup(await open(b, s.url, { clock: '2026-12-21T12:00:00' }), { start: '2026-12-25' }), at = async d => { await p.clock.setSystemTime(new Date(d + 'T12:00:00')); await go(p, 'more'); await go(p, 'today'); };
   await p.click('summary:has-text("when you have time")'); await p.click('[data-a=letternew]'); check('says when it comes back', /3 months, 6 months and 1 year, starting March 25, 2027/.test(await p.textContent('dialog')), await p.textContent('dialog')); await p.fill('[name=text]', '   '); await p.click('dialog [type=submit]'); await p.waitForTimeout(50); eq('an empty one is not saved', await p.locator('dialog[open]').count(), 1);
@@ -820,7 +880,7 @@ T('the first weeks of Trends show what is still needed', async () => {
   await on('mind'); await p.click('.start [data-a=checkin]'); await p.click('.q5[data-k=mood] label:nth-child(4)'); await p.click('dialog [type=submit]'); await saved(p); t = await text(); check('a check-in counts straight away', /6 of 14/.test(t), t.slice(0, 200)); eq('and stops asking for today', await p.locator('.start [data-a=checkin]').count(), 0);
   await put([{ type: 'lab', id: 'l2', d: 1, vals: { k: 4.4 } }]); t = await on('labs'); check('labs step aside at two', !/of 2/.test(t) && /Potassium4\.2 before4\.4/.test(t), t.slice(0, 900));
   await put(ci(8, 6)); t = await on('mind'); check('at 14 the real answer takes over', /Holding steady/.test(t) && !/start here|of 14/.test(t), t.slice(0, 200));
-  await put([15, 22, 29].map((d, i) => ({ type: 'weekly', id: 'x' + i, d, meas: { waist: 34 }, areas: {} }))); t = await on('shape'); check('and at four body checks', !/start here/.test(t) && await p.locator('.start').count() === 0, t.slice(0, 200)); eq('no errors', p.errs, []);
+  await put([1, 15, 22].map((d, i) => ({ type: 'weekly', id: 'x' + i, d, meas: { waist: 34 }, areas: {} }))); t = await on('shape'); check('and at four body checks', !/start here/.test(t) && await p.locator('.start').count() === 0, t.slice(0, 200)); eq('no errors', p.errs, []);
 });
 T('finding your way around Trends', async () => {
   const p = await setup(await open(b, s.url, { viewport: { width: 393, height: 600 } })), y = () => p.evaluate(() => Math.round(scrollY)), h1 = () => p.textContent('#view h1'), box = q => p.evaluate(q => { const r = document.querySelector(q).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; }, q); await ev(p, sample); await ev(p, extras);
@@ -975,13 +1035,14 @@ T('body check asks about change', async () => {
   await ev(p, ({ co }) => co.saveSet(d => { d.startDate = '2026-12-25'; })); await form(); check('nor before starting', await p.locator('dialog [name^=a_]').count() === 0 && /From Jan 8, 2027/.test(await sheet()), await sheet()); await p.fill('[name=note]', 'half'); await p.clock.runFor(500); await p.reload(); await p.waitForSelector('dialog[open]'); eq('a draft comes back as it was', [await p.inputValue('[name=note]'), await p.locator('dialog [name^=a_]').count()], ['half', 0]); eq('no errors', p.errs, []);
 });
 T('goals and Trends agree on where you are', async () => {
-  const p = await setup(await open(b, s.url, { clock: '2026-12-21T12:00:00' }), { start: '2026-12-01' });
+  const p = await setup(await open(b, s.url, { clock: '2026-12-21T12:00:00' }), { start: '2026-07-01' });
   const weigh = l => ev(p, ({ co, U }, l) => co.commit({ del: co.L('health').map(r => r.id), put: [...l.map(([d, weight], i) => ({ type: 'health', id: 'h' + i, date: U.add('2026-12-21', -d), weight })), { type: 'goal', id: 'g', kind: 'num', date: '2026-11-01', title: 'Weight', note: '', metric: 'weight', target: 150, by: '', dir: -1, base: 180 }] }), l);
   const both = async () => { await go(p, 'goals'); const g = /([\d.]+) lb lately/.exec(await p.textContent('#view'))?.[1]; await tab(p, 'body'); return [g, await p.evaluate(() => document.querySelector('.tm[data-f=weight] .n').firstChild.textContent)]; };
   await weigh([[9, 176], [8, 175], [5, 171], [3, 170], [0, 168]]); eq('five weigh-ins', await both(), ['169', '169']);
   await weigh(Array.from({ length: 40 }, (_, i) => [39 - i, 180 - i * .3])); const d = await both(); eq('every day', d[0], d[1]);
   await weigh(Array.from({ length: 24 }, (_, i) => [(23 - i) * 7, 184 - i])); const w = await both(); eq('once a week, it is the last month and not the last three', w, ['163', '163']);
   await trend(p, 'weight'); check('and says how many', /Your first 5 readings averaged 182 lb, your latest 5 averaged 163 lb/.test(await p.textContent('.say')), await p.textContent('.say'));
+  await ev(p, ({ co }) => co.saveSet(d => { d.startDate = '2026-12-01'; })); const e = await both(); eq('with readings from before you started', [e[0], e[0] === e[1]], [e[1], true]); await weigh(Array.from({ length: 40 }, (_, i) => [39 - i, i < 20 ? 190 : 180 - i * .3])); const f = await both(); eq('and every day', f[0], f[1]);
   const there = l => weigh(l).then(() => ev(p, async ({ co }) => { const q = (await import('./app/goals.js')).progress(co.find('g')); return [q.there, q.close]; }));
   eq('one low reading is not there yet', await there([[4, 160], [2, 158], [0, 149]]), [false, true]); eq('three are', await there([[9, 160], [8, 158], [7, 157], [3, 150], [1, 149], [0, 148]]), [true, false]);
   eq('no errors', p.errs, []);

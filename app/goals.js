@@ -3,7 +3,7 @@
 // what was missed.
 import * as U from './util.js';
 import { hooks, S, L, F, ICON, shown, item, top, lu, find, commit, put, sheet, toast, rerender, closeSheet } from './core.js';
-import { measuresAll, show, thenNow } from './views.js';
+import { measuresAll, show, thenNow, fromStart } from './views.js';
 import { deleter, firstForm } from './forms.js';
 const { $, $$, esc } = U;
 
@@ -30,7 +30,7 @@ export const amount = (x, v) => `${x.scale ? U.r1(v) : show(x, v)}${x.unit ? ' '
 // easily, so there it takes two body checks in a row. close means the number is there but that second look isn't yet.
 export function progress(g, list = goalMetrics(), to = Infinity) {
   const x = list.find(q => q.k === g.metric), pts = x?.pts.filter(p => p[0] <= to) || [], n = pts.length; if (!n) return { x };
-  const tn = !x.ends && thenNow(x, -Infinity, to), av = l => near(x, U.avg(l.map(p => p[1]))), cur = tn ? near(x, tn.b) : av(pts.slice(-1)), base = g.base ?? (tn ? near(x, tn.a) : av(pts.slice(0, 1))), aim = near(x, g.target);
+  const tn = !x.ends && thenNow(x, fromStart(x), to), av = l => near(x, U.avg(l.map(p => p[1]))), cur = tn ? near(x, tn.b) : av(pts.slice(-1)), base = g.base ?? (tn ? near(x, tn.a) : av(pts.slice(0, 1))), aim = near(x, g.target);
   const last = pts.at(-1)[0], met = v => g.dir < 0 ? v <= aim : v >= aim, got = last >= U.ms(g.date) && met(cur), before = x.ends && pts.filter(p => p[0] < last).at(-1);
   const there = got && (x.ends ? !!before && met(near(x, before[1])) : n >= 3 && met(av(pts.slice(-3)))), left = Math.abs(aim - cur);
   return { x, cur, base, left, there, close: got && !there, pct: base === aim ? 0 : Math.max(0, Math.min(1, (cur - base) / (aim - base))) };

@@ -1,7 +1,7 @@
 // The monthly recap: one page for each full month since the start date, comparing then and now.
 import * as U from './util.js';
 import { spark } from './charts.js';
-import { measuresAll, rolling, thenNow, rowText, ONE_OR_TWO } from './views.js';
+import { measuresAll, rolling, thenNow, fromStart, rowText, ONE_OR_TWO } from './views.js';
 import { goalName, goalMetrics, amount, progress, times } from './goals.js';
 import { S, veilNote, L, LEVELS, POSES, HAIR, item, top, after, monthMarks, recapTitle, arrivals, rated, onSchedule, adherence, offDays, pillMeds } from './core.js';
 const { $$, esc } = U;
@@ -24,7 +24,7 @@ export function vRecap() {
   // Numbers: the first few readings against the latest few of the month. Only what was logged this month.
   const nums = measuresAll().map(x => {
     const to = U.ms(x.ends ? late : end), n = x.pts.filter(p => p[0] >= U.ms(m.from) && p[0] <= to).length;
-    const v = n >= (x.ends ? 1 : 3) && thenNow(x, -Infinity, to, n);
+    const v = n >= (x.ends ? 1 : 3) && thenNow(x, fromStart(x, true), to, n);
     return v && { x, v, to, by: Math.abs(v.b - v.a) };
   }).filter(Boolean), moved = q => q.v.dir;
   const row = ({ x, v }) => `<button class="m" type="button" data-a="trend" data-f="${esc(x.k)}"><b>${esc(x.l)}</b><span class="sp" data-k="${esc(x.k)}"></span><span>${rowText(x, v)}</span></button>`;

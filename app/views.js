@@ -12,7 +12,7 @@ import { lightToday, regrowRows } from './regrow.js';
 import { paperRows, happened } from './papers.js';
 import { calendarAlert } from './remind.js';
 import { awayCard } from './away.js';
-import { spotRow } from './shot.js';
+import { spotRow, dayRow } from './shot.js';
 import { monthView, showMonth } from './month.js';
 const { $, $$, esc } = U;
 
@@ -112,6 +112,7 @@ export function vToday() {
   // coming up
   const up = [];
   for (const x of shots) if (x.dd > 0 && !(x.today && many)) up.push(item(`${many ? `${esc(x.m.name)} shot` : 'Shot'} ${x.dd === 1 ? 'tomorrow' : `on ${dayName(x.due)}`}`, [x.amount, x.site].filter(Boolean).map(esc).join(', '), { a: 'inj', data: `data-med="${x.m.id}"`, go: 'Log' }));
+  for (const x of shots) up.push(...[dayRow(x.m)].filter(Boolean));
   const visit = nextVisit(t), vd = visit && U.diff(t, visit.date);
   for (const a of L('appt').filter(a => a.date >= t && U.diff(t, a.date) <= 30).reverse().slice(0, 2)) {
     const q = a === visit && L('question').filter(x => !x.done).length;
@@ -348,6 +349,15 @@ function chance(x, a, b) {
 // weeks are looked at on their own first, so a recent change isn't blurred by the weeks before it. Neither end
 // reaches further than four weeks unless that's fewer than three readings, so now means now for weekly weigh-ins too.
 const MONTH = 28 * 864e5;
+// Where "since you started" begins: the week before the first dose. With nothing from that week, it's the last entry
+// before it (up to three months back, or any time for labs), and failing that whatever came first after it. When
+// that leaves nothing to compare, everything is, as "so far" (unless only what came since will do).
+export function fromStart(x, only) {
+  const d = S.set.startDate; if (x.step || U.today() < d) return -Infinity;
+  const week = U.ms(U.add(d, -6)), last = x.pts.filter(q => q[0] <= U.ms(d)).at(-1)?.[0];
+  const from = last < week && (x.lab || last >= U.ms(U.add(d, -90))) ? last : week;
+  return only || x.pts.filter(q => q[0] >= from).length > 1 ? from : -Infinity;
+}
 export function thenNow(x, x0, x1 = Infinity, most = Infinity) {
   const inside = q => q[0] >= x0 && q[0] <= x1, p = x.pts.filter(inside), n = p.length; if (n < 2) return null;
   const k = x.err ? Math.max(1, Math.min(x.few || x.most, most, Math.floor(n / 2))) : 1, val = l => l.map(q => q[1]), some = !x.few && k > 3, first = p.slice(0, k).filter((q, i) => !some || i < 3 || q[0] - p[0][0] <= MONTH), A = val(first), a = U.avg(A);
@@ -361,9 +371,9 @@ export function thenNow(x, x0, x1 = Infinity, most = Infinity) {
 export const rowText = (x, v) => v.dir || !x.err ? `<em>${v.text(0)} to</em> ${v.text(1)}` : v.dir === 0 ? `<em>about</em> ${v.text(1)}` : v.text(1);
 export const ONE_OR_TWO = "Two numbers mean a clear change. One means there isn't a clear change, or it's too early to tell.";
 const LAST = { 30: 'the last 30 days', 90: 'the last 90 days', 365: 'the last year' };
-export const overFor = range => range ? `over ${LAST[range]}` : U.today() >= S.set.startDate ? 'since you started' : 'so far';
+export const overFor = (range, ...xs) => range ? `over ${LAST[range]}` : U.today() >= S.set.startDate && xs.every(x => x.step || fromStart(x) > -Infinity) ? 'since you started' : 'so far';
 export function sentence(x, tn, range, n) {
-  const last = LAST[range], over = overFor(range);
+  const last = LAST[range], over = overFor(range, x);
   if (!tn) { const of = x.of || (x.lab ? 'results' : 'entries'); return [n ? `Only one ${of.replace(/s$/, '')} in ${last}` : `No ${of} in ${last}`, `Choose a longer time to see ${x.noun.replace(/^./, c => c.toLowerCase())}.`]; }
   const day = m => U.fmt(U.ymd(new Date(m))), u = x.unit ? ` ${x.unit}` : '', name = x.noun.replace(/^./, c => c.toLowerCase());
   const each = `${tn.text(0)}${u} on ${day(tn.ta)}, ${tn.text(1)}${u} on ${day(tn.tb)}.`, tape = x.g === 'Shape' || x.few === 4;
@@ -374,5 +384,5 @@ export function sentence(x, tn, range, n) {
   const head = `${x.noun} ${tn.dir > 0 ? 'is up' : tn.dir ? 'is down' : x.err && Math.abs(tn.b - tn.a) > x.near ? "hasn't clearly changed" : 'is about the same'} ${over}`;
   if (x.lab) { const { lo, hi } = x.lab, where = lo == null && hi == null ? '' : lo != null && tn.b < lo ? `, below your target of ${lo} to ${hi ?? '…'}` : hi != null && tn.b > hi ? `, above your target of ${lo ?? 0} to ${hi}` : ', inside your target'; return [head, `${tn.text(0)}${u} on ${day(tn.ta)}. ${tn.text(1)}${u} on ${day(tn.tb)}${where}.`]; }
   if (tn.k === 1) return [head, each];
-  return [head, `Your first ${tn.k} ${x.of} averaged ${tn.text(0)}${u}, your latest ${tn.kb} averaged ${tn.text(1)}${u}.${tn.dir ? '' : tape ? " A tape measure can't tell those apart." : " That's within the usual ups and downs."}`];
+  return [head, `Your ${!range && tn.ta > x.pts[0][0] ? `${tn.k} ${x.of} from when you started` : `first ${tn.k} ${x.of}`} averaged ${tn.text(0)}${u}, your latest ${tn.kb} averaged ${tn.text(1)}${u}.${tn.dir ? '' : tape ? " A tape measure can't tell those apart." : " That's within the usual ups and downs."}`];
 }

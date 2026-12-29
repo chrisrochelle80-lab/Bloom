@@ -1,7 +1,7 @@
 // Coming back after a few days with nothing logged. One card asks if you took everything as usual, so the pills and
 // shots from those days can be filled in with a tap or two, or left blank.
 import * as U from './util.js';
-import { S, L, F, hooks, injMeds, activeVial, vol, doseOn, planOn, nextDue, daysLogged, commit, saveSet, sheet, toast, rerender, closeSheet } from './core.js';
+import { S, L, F, hooks, injMeds, activeVial, vol, doseOn, planOn, nextDue, dueAfter, daysLogged, commit, saveSet, sheet, toast, rerender, closeSheet } from './core.js';
 import { injChange } from './forms.js';
 const { $, $$, esc } = U;
 
@@ -12,11 +12,11 @@ const day = d => U.fmt(d, { wd: 1 });
 // Shots that were due between two dates and have nothing logged near them.
 export function shotsDue(m, from, to) {
   const logged = L('injection').filter(r => r.medId === m.id), out = [];
-  let last = logged.find(r => r.date < from)?.date, due = last ? U.add(last, doseOn(m, last).interval) : logged.length ? '' : nextDue(m);
+  let last = logged.find(r => r.date < from), due = last ? dueAfter(m, last, last.date) : logged.length ? '' : nextDue(m);
   while (due && due <= to) {
     const every = doseOn(m, due).interval, near = logged.find(r => Math.abs(U.diff(r.date, due)) < every / 2);
     if (!near && due >= from) out.push({ m, date: due });
-    due = U.add(near && near.date > due ? near.date : due, every);
+    due = near ? dueAfter(m, near, near.date) : U.add(due, every);
   }
   return out;
 }

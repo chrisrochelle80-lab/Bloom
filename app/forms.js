@@ -10,9 +10,9 @@ import { paperForm, personForm } from './papers.js';
 import * as U from './util.js';
 import {
   S, L, F, ICON, shown, word, siteName, siteLong, cap, find, med, injMeds, commit, put, saveSet, sheet, toast, rerender, vol, strength, suggestSite, activeVial, expired,
-  doseOn, nextChange, nextDue, planOn, everyWeek, rated, suggests, fullCheck, fullDue, sinceShot, startMoves, drafts, keepDraft, resumeWith, clearDraft, arrivals, arrived, unread, backupDue, monthMarks, item, reschedule, ALL_SITES, LEVELS, POSES, HAIR, poseName, FREQ, SLOTS, WD, weekly, freqKey, wu, lu, hasSpiro, blobUrl, photoFile, shareOrDownload, closeSheet
+  doseOn, nextChange, nextDue, dueAfter, offDay, planOn, everyWeek, rated, suggests, fullCheck, fullDue, sinceShot, startMoves, drafts, keepDraft, resumeWith, clearDraft, arrivals, arrived, unread, backupDue, monthMarks, item, reschedule, ALL_SITES, LEVELS, POSES, HAIR, poseName, FREQ, SLOTS, WD, weekly, freqKey, wu, lu, hasSpiro, blobUrl, photoFile, shareOrDownload, closeSheet
 } from './core.js';
-import { REACT, sitePick, siteInit, spotForm, stepsDone, toSteps } from './shot.js';
+import { REACT, sitePick, siteInit, spotForm, stepsDone, toSteps, nextForm } from './shot.js';
 const { $, $$, esc } = U;
 
 const today = U.today;
@@ -80,7 +80,7 @@ export function injForm(rec, medId, on) {
       site: fd.get('site') || '', vialId: fd.get('vial') || '', pain: U.num(fd.get('pain')),
       reactions: fd.getAll('react'), notes: fd.get('notes').trim()
     };
-    delete nr.usedMl;
+    delete nr.usedMl; if (nr.date !== rec.date) delete nr.next; // the day picked for the next one went with the old date
     nr.volMl = vol(mm, nr.doseMg, find(nr.vialId));
     if (isNew) nr.sup = S.set.supplies.filter(s => s.count != null).map(s => s.id);
     await commit(() => injChange([nr], [], isNew ? [[nr, 1]] : [[rec, -1], [nr, 1]]));
@@ -88,6 +88,7 @@ export function injForm(rec, medId, on) {
     rerender();
     const ask = isNew && backupDue();
     toast(isNew ? `Shot logged${nr.site ? `, ${siteName(nr.site)}` : ''}` : 'Saved', ask && 'Back up', ask && (() => backup()), ask ? 9000 : 0);
+    if (isNew && !nr.next && offDay(mm)?.l.date === nr.date) nextForm(mm);
   }, {
     draft: { type: 'injection', id: rec.id, med: m.id },
     del: isNew ? null : async () => {
@@ -107,7 +108,7 @@ export function injForm(rec, medId, on) {
         $('#fsum', f).innerHTML = [`${ml != null ? `${mg} mg at ${c} mg/mL, ` : ''}${on ? ml != null ? 'today' : 'Today' : U.fmt(f.date.value, { wd: 1 })}${f.time.value ? ` at ${U.fmtTime(f.time.value)}` : ''}`, v?.date && `From the vial opened ${U.fmt(v.date)}`].filter(Boolean).map(esc).join('<br>');
         $('#freact', f).hidden = soon; if ($('#fnext', f)) $('#fnext', f).hidden = !soon;
         const w = [], date = f.date.value, usual = doseOn(mm, date).dose, last = L('injection').find(r => r.medId === mm.id && r.id !== rec.id && r.date <= date), gap = last && U.diff(last.date, date);
-        if (isNew && last && gap < doseOn(mm, date).interval - 1) w.push(`You already logged a shot ${gap ? `${U.plural(gap, 'day')} before this` : 'on this day'}${date === today() ? `. The next one is due ${U.fmt(nextDue(mm), { wd: 1 })}` : ''}.`);
+        if (isNew && last && gap < doseOn(mm, date).interval - 1 && date < U.add(dueAfter(mm, last, date), -1)) w.push(`You already logged a shot ${gap ? `${U.plural(gap, 'day')} before this` : 'on this day'}${date === today() ? `. The next one is due ${U.fmt(nextDue(mm), { wd: 1 })}` : ''}.`);
         if (mg && usual && (mg >= usual * 1.5 || mg <= usual / 1.5)) w.push(`Your dose is set to ${usual} mg, and this says ${mg} mg.`);
         if (ml != null && mm.conc && c !== mm.conc) w.push(`This vial is ${c} mg/mL, not your usual ${mm.conc}. Check the label.`);
         if (v && isNew && expired(v)) w.push(`This vial expired ${U.fmt(v.exp)}.`);
