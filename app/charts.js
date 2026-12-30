@@ -22,12 +22,17 @@ export function rounds(lo, hi, least = 0) {
 export function lineChart(el, o) {
   const all = o.series.flatMap(s => [...s.pts, ...(s.raw || [])]);
   if (!all.length) { el.innerHTML = `<p class="empty">${esc(o.empty || 'Nothing here yet.')}</p>`; return; }
-  const W = Math.max(240, el.clientWidth || 320), z = zoom(), H = o.h || 216, B = o.shots ? 36 + 16 * z : 12 + 16 * z, T = o.ticks ? 8 + 16 * z : 14, f = o.fmt || num;
+  const W = Math.max(240, el.clientWidth || 320), z = zoom(), H = o.h || 216, f = o.fmt || num, foot = o.shots ? 36 + 16 * z : 12 + 16 * z;
   let x0 = o.x0 ?? Math.min(...all.map(p => p[0])), x1 = o.x1 ?? Math.max(...all.map(p => p[0]));
   if (x1 - x0 < 6 * DAY) x0 = x1 - 6 * DAY;
-  const ys = all.map(p => p[1]).concat([...(o.band || []), o.goal].filter(v => v != null));
-  let y0 = o.min ?? Math.min(...ys), y1 = o.max ?? Math.max(...ys);
-  if (o.min == null) { [y0, y1] = roomy(y0, y1, o.span); const pad = (y1 - y0) * .14 || Math.max(1, Math.abs(y1) * .02); y0 -= pad; y1 += pad; }
+  const reach = more => {
+    const ys = [...all.map(p => p[1]), ...(o.band || []), more].filter(v => v != null), [a, b] = roomy(Math.min(...ys), Math.max(...ys), o.span), pad = (b - a) * .14 || Math.max(1, Math.abs(b) * .02);
+    return [a - pad, b + pad];
+  };
+  // A goal that would squeeze the readings into less than half the chart gets a note at the edge instead: far is 1 above, -1 below.
+  let [y0, y1] = o.min != null ? [o.min, o.max] : reach(o.goal), far = 0;
+  if (o.min == null && o.goal != null) { const [a, b] = reach(); if (y1 - y0 > 2 * (b - a)) { far = o.goal > b ? 1 : -1; [y0, y1] = [a, b]; } }
+  const B = foot + (far < 0 ? 20 * z : 0), T = (o.ticks ? 8 + 16 * z : 14) + (far > 0 ? 16 * z : 0);
   const ticks = o.ticks || rounds(y0, y1, o.whole ? 1 : 0).map(v => [v, f(v)]);
   const L = o.ticks ? 4 : 8 + Math.max(...ticks.map(t => t[1].length)) * 7.4 * z, R = W - 10;
   const X = t => L + (t - x0) / (x1 - x0) * (R - L), Y = v => T + (y1 - v) / (y1 - y0) * (H - T - B);
@@ -40,7 +45,10 @@ export function lineChart(el, o) {
     g += `<line x1="${o.ticks ? 0 : L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" class="g"/>`;
     if (l) words += o.ticks ? `<text x="0" y="${Y(v) - 7}">${esc(l)}</text>` : `<text x="${L - 8}" y="${Y(v) + 4.5}" text-anchor="end">${esc(l)}</text>`;
   }
-  if (o.goal != null) {
+  if (far) {
+    const y = far > 0 ? 12 * z : H - B + 15 * z, x = L + 9, d = 4.5 * far;
+    g += `<path d="M${x},${y - 4.5 * z + d}V${y - 4.5 * z - d}M${x - 4},${y - 4.5 * z - d + 4 * far}l4,${-4 * far}l4,${4 * far}" fill="none" stroke="var(--ink)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>`; words += `<text x="${L + 19}" y="${y}">Your goal, ${esc(f(o.goal))}${o.unit ? ` ${esc(o.unit)}` : ''}</text>`;
+  } else if (o.goal != null) {
     const y = Y(o.goal), r = !!o.ticks; // the name goes where the line is least likely to be
     g += `<line x1="${L}" x2="${R}" y1="${y}" y2="${y}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="6 5"/>`; words += `<text x="${r ? R : L + 4}" y="${y - 7}" ${r ? 'text-anchor="end"' : ''}>Your goal</text>`;
   }

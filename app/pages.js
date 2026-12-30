@@ -452,11 +452,15 @@ export function parseHealth(txt) {
   }
   return { days, counts, n };
 }
+// The shortcut starts at midnight, so the oldest night it brings can be missing the sleep before that. For that night,
+// Bloom keeps whichever reading is longer.
 async function finishHealth({ days, n }) {
+  const oldest = Object.keys(days).filter(d => days[d].sleep).sort()[0];
   await commit(() => ({
     put: Object.entries(days).map(([date, t]) => {
-      const id = 'h-' + date, r = { ...(find(id) || { id, type: 'health', date }) };
+      const id = 'h-' + date, r = { ...(find(id) || { id, type: 'health', date }) }, slept = r.sleep;
       for (const [k, vs] of Object.entries(t)) r[k] = k === 'weight' ? vs.at(-1) : U.r1(U.avg(vs));
+      if (date === oldest && slept > r.sleep) r.sleep = slept;
       return r;
     }),
     set: d => { d.healthSync = U.today(); }

@@ -1,7 +1,7 @@
 // Written by tools/stamp.mjs from tools/sw.template.js. Don't edit sw.js by hand.
 // Bloom runs from one complete, checked copy of itself. A new version is downloaded in full beside
 // the old one and only takes over once every file has arrived and matches its fingerprint.
-const V = 'bloom-app-d8b0c7a3cd';
+const V = 'bloom-app-0da68a3cd9';
 const FILES = {
   "app/app.css": "12d6f25754f08d73",
   "app/app.js": "614b6ec2a8c7f06b",
@@ -10,7 +10,7 @@ const FILES = {
   "app/camera.js": "7f5beed754c4bf97",
   "app/care.js": "1ea61ea7ab9dc569",
   "app/changes.js": "134e403c744d3618",
-  "app/charts.js": "18d1236ce9a853f8",
+  "app/charts.js": "e52d6ec88842b4e3",
   "app/core.js": "fa1225030dcf0299",
   "app/day.js": "d87330a82af66057",
   "app/db.js": "350bab99caba180a",
@@ -21,7 +21,7 @@ const FILES = {
   "app/lock.js": "a1f54e05fbed818b",
   "app/migrate.js": "6cd07c2eb5acb655",
   "app/month.js": "75017c89b48eef74",
-  "app/pages.js": "6a2a8c31edbfb942",
+  "app/pages.js": "0ffa5ab341a04e69",
   "app/papers.js": "d96dd554272dc62a",
   "app/pdf.js": "bf785ccaba7aedb6",
   "app/pitch.js": "bed2ed8007d3251b",
